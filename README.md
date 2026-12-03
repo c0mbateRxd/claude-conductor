@@ -88,20 +88,6 @@ Choose the path by the size of the job:
 | **medium** | one feature | talk it through with Opus, then `/conductor build <what we decided>` |
 | **big** | a new app, a large refactor | the full path below: design with egm, then build with conductor |
 
-```mermaid
-flowchart LR
-  A["idea"] --> B["egm-brainstorm"]
-  B --> C["egm-draft"]
-  C --> D["egm-review"]
-  D --> E["egm-resolve"]
-  E --> F["commit"]
-  F --> G["/clear"]
-  G --> H["/conductor build from doc"]
-  H --> I["workers"]
-  I --> J["Opus review"]
-  J --> K["merge"]
-```
-
 ### The full path (big jobs)
 
 **0. Start.** Open the Herdr app, then in a terminal there:
