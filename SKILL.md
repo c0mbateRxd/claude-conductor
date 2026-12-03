@@ -22,7 +22,7 @@ The rest is plain `hc` (run `hc --help` if needed). Don't load the `herdr` skill
 
 ## 1. Brainstorm (you only, no workers)
 
-Clarify with the user until the goal and done-criteria are unambiguous. For big designs, offer `egm-brainstorm` / `egm-review` (egm runs on your side only). Write `.conductor/plan.md`: goal, tasks, dependencies, file ownership. If the project is not a git repo, ask to `git init` so diffs stay reviewable.
+If this chat already settled the idea (the user brainstormed with you, then ran `/conductor build <idea>`), don't brainstorm again: write the plan from what was agreed, show it in 3 lines, and go. Otherwise clarify with the user until the goal and done-criteria are unambiguous. For big designs, offer `egm-brainstorm` / `egm-review` (egm runs on your side only). Write `.conductor/plan.md`: goal, tasks, dependencies, file ownership. If the project is not a git repo, ask to `git init` so diffs stay reviewable.
 
 ## 2. Split
 
@@ -33,7 +33,7 @@ Clarify with the user until the goal and done-criteria are unambiguous. For big 
 
 ## 3. Route
 
-Once per session, read `routing.md` and `observed.md` (next to this file; the latter may not exist yet) and run `agy usage`. Pick a tier per task from its pairs, balancing agy and OpenCode.
+Once per session, read `routing.md` and `observed.md` (next to this file; the latter may not exist yet), run `agy usage`, and run `powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/conductor/openrouter-check.ps1"` (it prints the OpenRouter free limit: 50 or 1000 a day). Pick a tier per task from routing.md, balancing the engines.
 
 ## 4. Write the task: `.conductor/tasks/<name>.md`
 

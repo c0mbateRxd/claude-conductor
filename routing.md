@@ -18,25 +18,27 @@
 
 Higher tier = more intensity. Rate limit or 429 = re-route, don't retry the same model.
 
-**OpenRouter free has a hard cap of about 50 requests per day per account** ("free-models-per-day"). That's shared by all `oc-*` workers, and one small task takes several requests. So `oc-*` is spare capacity; the real pair is **agy** and **`zen-*`** (OpenCode's built-in free models, a separate allowance).
+**OpenRouter's free limit depends on the account.** `openrouter-check.ps1` (SKILL step 3) prints it:
+- **50 a day** (no credits ever bought): one small task takes several requests, so `oc-*` is spare capacity only. The real pair is **agy** and **`zen-*`** (OpenCode's built-in free models, a separate allowance).
+- **1000 a day** (10+ credits bought once; `:free` models still cost nothing): OpenRouter becomes a **third full engine**. Use the "3rd" column below. OpenRouter still allows only 20 requests a minute per account, so run at most 3 `oc-*` workers at once.
 
 ## Task to tier: share the load
 
-Each task type has a **pair** of free engines. Pick the one with fewer live workers right now (`hc ls`), so agy and OpenCode both stay busy. Pin to the first engine only where marked.
+Each task type has a **pair** of free engines, plus a 3rd when OpenRouter allows 1000 a day. Pick the one with fewer live workers right now (`hc ls`), so every engine stays busy. Pin to the first engine only where marked.
 
-| task | pair (A / B) | pin |
-|---|---|---|
-| very complex: architecture, multi-file feature, concurrency, security, perf | `agy-xhigh` | always A |
-| normal feature / module | `agy-high` / `zen-deepseek` | A for the critical path |
-| easy code: small edit, boilerplate, write tests | `zen-deepseek` / `agy-medium` | no |
-| mechanical: rename, format, config, docs | `zen-mimo` / `oc-light` | no (spare agy) |
-| debugging: run tests, read errors, fix | `zen-deepseek` / `agy-high` | hard or flaky bug: `agy-xhigh` |
-| web research, crawling, doc lookup | `zen-hy` / `agy-medium` | no (`oc-ultra` as a third) |
-| image, screenshot, mockup to UI | `agy-high` / `oc-vision` | no |
-| UI polish (add "use the unslop skill" to the task) | `agy-high` / `zen-deepseek` | no |
-| second opinion on a risky diff (optional) | `claude-haiku` | – |
+| task | pair (A / B) | 3rd (OpenRouter 1000/day) | pin |
+|---|---|---|---|
+| very complex: architecture, multi-file feature, concurrency, security, perf | `agy-xhigh` | – | always A |
+| normal feature / module | `agy-high` / `zen-deepseek` | `oc-ultra` | A for the critical path |
+| easy code: small edit, boilerplate, write tests | `zen-deepseek` / `agy-medium` | `oc-fast` | no |
+| mechanical: rename, format, config, docs | `zen-mimo` / `oc-light` | `oc-fast` | no (spare agy) |
+| debugging: run tests, read errors, fix | `zen-deepseek` / `agy-high` | `oc-ultra` | hard or flaky bug: `agy-xhigh` |
+| web research, crawling, doc lookup | `zen-hy` / `agy-medium` | `oc-ultra` | no |
+| image, screenshot, mockup to UI | `agy-high` / `oc-vision` | – | no |
+| UI polish (add "use the unslop skill" to the task) | `agy-high` / `zen-deepseek` | `oc-ultra` | no |
+| second opinion on a risky diff (optional) | `claude-haiku` | – | – |
 
-`oc-fast` / `oc-ultra` (OpenRouter) are spare capacity for any non-pinned row while their daily cap lasts.
+At 50 a day, `oc-fast` / `oc-ultra` are only spare capacity for non-pinned rows while the cap lasts.
 
 ## When it keeps failing: the ladder
 
@@ -54,7 +56,7 @@ If one tier fails 2 different tasks in a session, stop picking it for that task 
 ## Quotas
 
 - agy 5-hour quota under 25% (`agy usage`): take B for every non-pinned row. Under 5%: agy only for pinned rows.
-- OpenRouter says `free-models-per-day`: drop `oc-*` for the day. A `zen-*` usage limit: drop `zen-*` for the day. Use the other family instead.
+- OpenRouter says `free-models-per-day`, or the check shows under 20 left today: drop `oc-*` for the day (it resets at 00:00 UTC). A `zen-*` usage limit: drop `zen-*` for the day. Use the other family instead.
 - Free preview models can disappear: "model not found" = drop that tier and tell the user.
 
 ## Observed results

@@ -36,7 +36,7 @@ function Install-OpenCode {
   }
 }
 
-Say "`n== 1/6 Tools (installs whatever is missing)" Cyan
+Say "`n== 1/7 Tools (installs whatever is missing)" Cyan
 Update-Path
 $tools = [ordered]@{
   'herdr-app' = { powershell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://releases.herdr.dev/app/install.ps1 | iex' }  # Herdr's official installer
@@ -55,7 +55,7 @@ foreach ($t in $tools.Keys) {
 if (-not (Has 'hc')) { $missing += 'hc' }
 if ($missing | Where-Object { $_ -in 'claude', 'herdr-app', 'hc' }) { Say "`nClaude Code and the Herdr app are required. Fix the errors above, open a NEW cmd window and run setup again." Red; exit 1 }
 
-Say "`n== 2/6 Claude Code plugins (ponytail, unslop, elephant-goldfish)" Cyan
+Say "`n== 2/7 Claude Code plugins (ponytail, unslop, elephant-goldfish)" Cyan
 $plugins = @(
   @{ repo = 'DietrichGebert/ponytail'; id = 'ponytail@ponytail' },
   @{ repo = 'heydamir/unslop'; id = 'unslop@heydamir' },
@@ -69,14 +69,14 @@ foreach ($p in $plugins) {
   if ($LASTEXITCODE -eq 0) { Say "  added    $($p.id)" Green } else { Say "  FAILED   $($p.id): $($out.Trim())" Red }
 }
 
-Say "`n== 3/6 Same plugins for agy (imported from Claude Code)" Cyan
+Say "`n== 3/7 Same plugins for agy (imported from Claude Code)" Cyan
 if (Has 'agy') {
   $out = agy plugin import claude 2>&1 | Out-String
   $lines = @($out -split "`n" | Where-Object { $_ -match '\[(ok|skip)\]' })
   if ($lines) { $lines | ForEach-Object { Say "  $($_.Trim())" Green } } else { Say "  not yet: log in to agy (run: agy), then run setup again" Yellow }
 } else { Say "  skipped (agy not installed)" Yellow }
 
-Say "`n== 4/6 OpenCode: ponytail plugin + unslop skill" Cyan
+Say "`n== 4/7 OpenCode: ponytail plugin + unslop skill" Cyan
 if (Has 'opencode') {
   $cfg = Join-Path $HOME '.config/opencode/opencode.json'
   if ((Test-Path $cfg) -and ((Read-Text $cfg) -match 'dietrichgebert/ponytail')) { Say "  ok       ponytail (already in opencode.json)" Green }
@@ -92,7 +92,7 @@ if (Has 'opencode') {
   } else { Say "  skipped  unslop (not found in Claude's plugin cache)" Yellow }
 } else { Say "  skipped (opencode not installed)" Yellow }
 
-Say "`n== 5/6 Claude settings: subagents never run on Opus" Cyan
+Say "`n== 5/7 Claude settings: subagents never run on Opus" Cyan
 $sp = Join-Path $HOME '.claude/settings.json'
 $s = $null
 if (-not (Test-Path $sp)) { $s = [pscustomobject]@{} }
@@ -113,7 +113,7 @@ else {
   Say "  set$note" Green
 }
 
-Say "`n== 6/6 Herdr pane labels (each pane shows its worker name and tier)" Cyan
+Say "`n== 6/7 Herdr pane labels (each pane shows its worker name and tier)" Cyan
 $app = Join-Path $HOME '.config/herdr-app'
 $st = $null; try { $st = herdr-app status 2>$null | Out-String | ConvertFrom-Json -ErrorAction Stop } catch { }
 if (-not $st.layout) { Say "  not yet: open the Herdr app, then run setup again" Yellow }
@@ -145,6 +145,19 @@ else {
   $orig = if ($st.layout -eq 'conductor') { 'main' } else { $st.layout }
   Say "  ok       layout 'conductor' active (undo anytime: herdr-app do layout.switch --name $orig)" Green
 }
+
+Say "`n== 7/7 OpenRouter free limit (optional: 50/day, or 1000/day once 10 credits were bought)" Cyan
+$kf = Join-Path $HOME '.config/conductor/openrouter.key'
+if (-not (Test-Path $kf) -and -not $env:OPENROUTER_API_KEY -and -not [Console]::IsInputRedirected) {
+  $sec = Read-Host '  Paste your OpenRouter key so conductor can check your daily free limit (Enter to skip)' -AsSecureString
+  $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+  if ($plain.Trim()) {
+    New-Item -ItemType Directory -Force (Split-Path $kf) | Out-Null
+    Write-Text $kf $plain.Trim()
+    icacls $kf /inheritance:r /grant:r "$($env:USERNAME):F" | Out-Null  # readable by you only
+  }
+}
+powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'openrouter-check.ps1') | ForEach-Object { Say "  $_" Green }
 
 Say "`n== Self-test" Cyan
 powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'spawn.ps1') -SelfTest

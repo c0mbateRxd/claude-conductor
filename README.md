@@ -36,6 +36,7 @@ It downloads conductor and runs `setup.ps1`, which installs whatever is missing,
 
 Then it sets everything up:
 - Installs the **ponytail**, **unslop** and **elephant-goldfish** plugins into Claude Code, imports them into agy, and adds ponytail and unslop to OpenCode.
+- Optionally saves your OpenRouter key for the free-limit check (press Enter to skip).
 - Sets `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` (forced), so no subagent ever runs on Opus. It backs up `settings.json` first, and never touches it if it isn't valid JSON.
 - Installs the pane labels: a copy of Herdr's pane header (`conductor-pane`) inside a copy of your layout (`conductor`). Copies don't get Herdr's future layout updates. To undo: `herdr-app do layout.switch --name main`.
 
@@ -50,12 +51,15 @@ Then it sets everything up:
 ```
 /conductor build <the thing>
 ```
+You can also brainstorm with Opus first in the same chat and run `/conductor build <what we decided>` when you're ready. It builds from what you agreed instead of asking again.
 
 ## Free limits to know
 
 - **agy** (Google account, Gemini 4 Hydrogen) is the main free workhorse. `agy usage` shows its 5-hour and weekly quota.
 - **OpenCode's built-in free models** (`zen-*` tiers, such as DeepSeek V4.1 Flash) are the second free source. They have their own limits, and free preview models can be removed by OpenCode.
-- **OpenRouter free models: only about 50 requests per day per account**, and one small task takes several of them. The skill uses them as a small extra and switches to agy or `zen-*` when the cap hits.
+- **OpenRouter free models: 50 requests a day per account**, and one small task takes several of them. So by default the skill uses them as a small extra and switches to agy or `zen-*` when the cap hits.
+- **Optional: unlock 1000 free requests a day on OpenRouter.** OpenRouter raises the free-model limit to 1000 a day for accounts that have bought **at least 10 credits (about $10) in total**. Smaller top-ups don't unlock it. Using only `:free` models (the skill refuses anything else) spends none of those credits. The unlock counts lifetime purchases, so it stays even though OpenRouter may expire unused credits after a year. OpenRouter adds a 5.5% fee (minimum $0.80) on purchases.
+  - `setup.ps1` asks for your OpenRouter key once (optional) and saves it readable only by you. At the start of each job Opus runs `openrouter-check.ps1`, which asks OpenRouter for your real daily limit and never prints the key. At 1000 a day, OpenRouter becomes a full third engine next to agy and OpenCode's own free models, so work spreads wider. At 50 a day, routing stays as before.
 - **Claude Sonnet/Haiku workers** use your Claude plan, so the skill only uses them as a last resort.
 
 ## Customize
@@ -74,6 +78,7 @@ Then it sets everything up:
 | `worker.md` | rules every worker reads first (report, then close yourself) |
 | `spawn.ps1` | starts a worker with `hc`, picks its tab, tiles and labels its pane (`-SelfTest` checks the math) |
 | `setup.ps1` | installs and sets up everything (Windows PowerShell 5.1, no Node), safe to re-run |
+| `openrouter-check.ps1` | prints your OpenRouter free daily limit (50 or 1000) and how many requests are left today |
 
 ## Known limits
 
