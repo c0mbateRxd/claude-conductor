@@ -87,6 +87,7 @@ cd /d "%USERPROFILE%\.claude\skills\conductor" && git pull
 
 - Built and tested on Windows 11. Tiling reads herdr-core's layout file (`%LOCALAPPDATA%\herdr-core\Default\docs.json`). If that's missing (other OSes, or a format change), workers still open, but herdr places them itself.
 - herdr-app has one window, so the categories are tabs. Labels only appear in the `conductor` layout that setup installs. Placing a worker in a background tab flips the view there for about a second, then your focus comes back. A keystroke typed in that moment can land in the worker.
+- herdr can only split a pane in half, so tabs with 8 or 16 panes tile perfectly evenly, while other counts mix two pane sizes (for example 12 = 8 small + 4 large). Coder tabs stop at 8, so they're always even.
 - hc templates don't work on Windows (hc 0.1.21 runs them through `sh`), so workers start with plain `hc run`.
 - OpenCode workers report no status to hc. Their `hc send` report is the "done" signal.
 - The first time agy or Claude runs in a new folder, it asks "trust this folder?". The orchestrator accepts it for the project folder only.
