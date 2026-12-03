@@ -33,7 +33,7 @@ Clarify with the user until the goal and done-criteria are unambiguous. For big 
 
 ## 3. Route
 
-Once per session, read `routing.md` and `observed.md` (next to this file; the latter may not exist yet) and run `agy usage`. Pick a tier per task.
+Once per session, read `routing.md` and `observed.md` (next to this file; the latter may not exist yet) and run `agy usage`. Pick a tier per task from its pairs, balancing agy and OpenCode.
 
 ## 4. Write the task: `.conductor/tasks/<name>.md`
 
@@ -66,7 +66,7 @@ Worker rules and the report format come from `worker.md` automatically. You writ
 - hc notifies you itself when a worker is blocked, errors or exits. Then run `hc read <name> --lines 0`.
   - **Folder trust** prompt for this project folder: accept it (agy: `hc keys <name> enter`; claude: `hc keys <name> down enter`).
   - Anything else: show the user and ask.
-- **Stuck:** a worker with no file changes and no report after ~5 minutes on a small task (some free models hang). Check `hc read <name> --lines 20`. If it shows `Rate limit` / `free-models-per-day` / a usage limit, re-spawn on agy and skip that family (`oc-*` or `zen-*`) for the rest of the day. Otherwise kill it and re-spawn on the next fallback tier. Note the failure in `observed.md`.
+- **Stuck:** a worker with no file changes and no report after ~5 minutes on a small task (some free models hang). Check `hc read <name> --lines 20`. If it shows `Rate limit` / `free-models-per-day` / a usage limit, re-spawn on the pair's other engine and skip that family for the day (routing.md, Quotas). Otherwise kill it and treat it as a failure (the ladder). Note the failure in `observed.md`.
 
 ## 6. Review every report yourself
 
@@ -75,12 +75,12 @@ Worker rules and the report format come from `worker.md` automatically. You writ
 3. Run the Check yourself. Never accept on the worker's word.
 
 - Workers that report `done` **close themselves**. A `blocked` or `failed` worker stays open: `hc send <name> "<fix>"` or kill it.
-- Rework after a `done` that fails your review: write `.conductor/tasks/<name>-r2.md` with the exact failure and expected behavior, then spawn `<name>-r2` (same tier, or stronger after 2 failed rounds; see routing.md).
+- Rework after a `done` that fails your review: write `.conductor/tasks/<name>-r2.md` with the exact failure and expected behavior, then spawn `<name>-r2` on the next rung of the ladder in routing.md (other engine, one level up; Sonnet only as the last rung).
 - End: kill any worker still open, run `hc rm` on finished ones you no longer need, then tell the user what shipped, what you verified, and the open risks.
 
 ## Hard rules
 
 - **No Opus besides you.** Never use the Agent tool's `fork`, and spawn.ps1 has no opus or fable tier. The user wants every subagent visible, so use spawn.ps1, not the Agent tool. If the Agent tool is unavoidable, set `model: "haiku"` or `"sonnet"`. Settings also force subagents to sonnet.
-- **Claude tiers** share the user's Claude plan with you. Use them only after free tiers failed twice, or for security- or data-loss-critical code.
+- **Claude tiers** share the user's Claude plan with you. Use them only as the ladder's last rung (2 free attempts failed), or for security- or data-loss-critical code.
 - **Free only.** spawn.ps1's tier table is the allow-list. Never launch models by hand.
 - **Token discipline.** In tasks, point to paths and line ranges instead of pasting files. Read panes only when hc says something is blocked or failed.

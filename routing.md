@@ -18,27 +18,44 @@
 
 Higher tier = more intensity. Rate limit or 429 = re-route, don't retry the same model.
 
-**OpenRouter free has a hard cap of about 50 requests per day per account** ("free-models-per-day"). That's shared by all `oc-*` workers, and one small task takes several requests. Treat `oc-*` as a small daily extra. Free work goes mostly to **agy**, then **`zen-*`** (OpenCode's built-in free models have a separate allowance). When OpenRouter says `free-models-per-day`, stop using `oc-*` for the rest of the day; when a `zen-*` worker hits a usage limit, stop `zen-*` for the day. Free preview models can disappear: "model not found" = drop that tier and tell the user.
+**OpenRouter free has a hard cap of about 50 requests per day per account** ("free-models-per-day"). That's shared by all `oc-*` workers, and one small task takes several requests. So `oc-*` is spare capacity; the real pair is **agy** and **`zen-*`** (OpenCode's built-in free models, a separate allowance).
 
-## Task to tier (first choice, then fallbacks in order)
+## Task to tier: share the load
 
-| task | first | fallback |
+Each task type has a **pair** of free engines. Pick the one with fewer live workers right now (`hc ls`), so agy and OpenCode both stay busy. Pin to the first engine only where marked.
+
+| task | pair (A / B) | pin |
 |---|---|---|
-| hard multi-file feature, tricky bug, concurrency, perf | `agy-xhigh` | `claude-sonnet` |
-| normal feature / module | `agy-high` | `zen-deepseek`, `oc-ultra`, then `claude-sonnet` |
-| debug loop (run tests, read errors, fix) | `agy-high` | `zen-deepseek`, `oc-ultra`, then `claude-sonnet` |
-| small edit, write tests, boilerplate | `agy-medium` | `zen-deepseek`, `oc-fast` |
-| mechanical (rename, format, config, docs) | `agy-low` | `zen-mimo`, `oc-light` |
-| web research / crawling / doc lookup | `agy-medium` | `zen-hy`, `oc-ultra` |
-| image, screenshot, mockup to UI | `agy-high` | `oc-vision` |
-| UI polish (add "use the unslop skill" to the task) | `agy-high` | `zen-deepseek`, `oc-ultra` |
-| second opinion on a risky diff (optional) | `claude-haiku` | none |
+| very complex: architecture, multi-file feature, concurrency, security, perf | `agy-xhigh` | always A |
+| normal feature / module | `agy-high` / `zen-deepseek` | A for the critical path |
+| easy code: small edit, boilerplate, write tests | `zen-deepseek` / `agy-medium` | no |
+| mechanical: rename, format, config, docs | `zen-mimo` / `oc-light` | no (spare agy) |
+| debugging: run tests, read errors, fix | `zen-deepseek` / `agy-high` | hard or flaky bug: `agy-xhigh` |
+| web research, crawling, doc lookup | `zen-hy` / `agy-medium` | no (`oc-ultra` as a third) |
+| image, screenshot, mockup to UI | `agy-high` / `oc-vision` | no |
+| UI polish (add "use the unslop skill" to the task) | `agy-high` / `zen-deepseek` | no |
+| second opinion on a risky diff (optional) | `claude-haiku` | – |
 
-## Load balancing (no worker cap)
+`oc-fast` / `oc-ultra` (OpenRouter) are spare capacity for any non-pinned row while their daily cap lasts.
 
-- Many parallel workers: most go to agy, at a tier matching the difficulty. Spread the extra ones over `zen-*` and `oc-*` (separate allowances) for small, independent tasks.
-- agy 5-hour quota under 25%: move small, mechanical and research work to `zen-*` / `oc-*`. Under 5%: agy only for hard tasks.
-- A worker failed from a limit or rate error (not a code error): re-route it, and don't count it as a rework round.
+## When it keeps failing: the ladder
+
+A failure is a `failed` report or a `done` that fails your review (wrong code, Check fails). Each rework is a new `-r2`, `-r3` worker with the exact failure written into its task.
+
+1. **Attempt 1:** the tier from the table.
+2. **Attempt 2:** the *other* engine of the pair, one level up (for example `zen-deepseek` -> `agy-high`, `agy-high` -> `agy-xhigh`). A fresh model often fixes what the first one kept getting wrong.
+3. **Before attempt 3,** ask whether the task is too big or unclear. If yes, split or rewrite it and restart at attempt 1.
+4. **Attempt 3 (last resort):** `claude-sonnet` (`claude-haiku` for trivial tasks).
+5. **Sonnet fails too:** stop. Re-plan with the user. Don't loop.
+
+Limit or rate errors aren't failures: re-route to the other engine of the pair without climbing the ladder.
+If one tier fails 2 different tasks in a session, stop picking it for that task type, and note it in `observed.md`.
+
+## Quotas
+
+- agy 5-hour quota under 25% (`agy usage`): take B for every non-pinned row. Under 5%: agy only for pinned rows.
+- OpenRouter says `free-models-per-day`: drop `oc-*` for the day. A `zen-*` usage limit: drop `zen-*` for the day. Use the other family instead.
+- Free preview models can disappear: "model not found" = drop that tier and tell the user.
 
 ## Observed results
 
