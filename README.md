@@ -68,7 +68,7 @@ Choose the path by the size of the job:
 
 **0. Start.** Open the Herdr app, then in a terminal there:
 ```bat
-cd /d C:\path	o\your\project
+cd /d C:\path\to\your\project
 git init
 claude
 ```
