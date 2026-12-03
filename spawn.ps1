@@ -78,9 +78,18 @@ try {
   $back = (herdr-app status | ConvertFrom-Json).focused_pane
   # terminal.keep splits the focused pane, so focus the target briefly and hand focus back.
   herdr-app do pane.focus --pane $p.pane | Out-Null
-  $r = herdr-app do terminal.keep --terminal $w.address --place $p.dir | ConvertFrom-Json
+  # herdr-app learns of a new hc terminal a moment after hc run returns; retry until it does.
+  for ($k = 0; $k -lt 30; $k++) {
+    $r = herdr-app do terminal.keep --terminal $w.address --place $p.dir | ConvertFrom-Json
+    if ($r.error -notmatch 'no running terminal') { break }
+    Start-Sleep -Milliseconds 200
+  }
+  if ($r.error) { if ($back) { herdr-app do pane.focus --pane $back | Out-Null }; throw $r.error }
+  # keep applies asynchronously (and focuses the new pane when it lands): wait for it, then hand focus back,
+  # so a back-to-back spawn tiles from fresh state and the person's focus is restored last.
+  $docsPath = Join-Path $env:LOCALAPPDATA 'herdr-core/Default/docs.json'
+  for ($i = 0; $i -lt 50 -and -not (Select-String -Path $docsPath -SimpleMatch "`"$($r.pane)`"" -Quiet); $i++) { Start-Sleep -Milliseconds 100 }
   if ($back) { herdr-app do pane.focus --pane $back | Out-Null }
-  if ($r.error) { throw $r.error }
 } catch {
   # Fallback: let herdr place it (it may get narrow, but stays visible).
   hc label $w.address "herdr.space=$($mine.space)" "herdr.tab=$($mine.tab)" | Out-Null
