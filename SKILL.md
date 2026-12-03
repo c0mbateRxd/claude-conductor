@@ -66,7 +66,7 @@ Worker rules and the report format come from `worker.md` automatically. You writ
 - hc notifies you itself when a worker is blocked, errors or exits. Then run `hc read <name> --lines 0`.
   - **Folder trust** prompt for this project folder: accept it (agy: `hc keys <name> enter`; claude: `hc keys <name> down enter`).
   - Anything else: show the user and ask.
-- **Stuck:** a worker with no file changes and no report after ~5 minutes on a small task (some free models hang). Check `hc read <name> --lines 20`. If it shows `Rate limit` / `free-models-per-day`, re-spawn on agy and skip `oc-*` for the rest of the day. Otherwise kill it and re-spawn on the next fallback tier. Note the failure in `observed.md`.
+- **Stuck:** a worker with no file changes and no report after ~5 minutes on a small task (some free models hang). Check `hc read <name> --lines 20`. If it shows `Rate limit` / `free-models-per-day` / a usage limit, re-spawn on agy and skip that family (`oc-*` or `zen-*`) for the rest of the day. Otherwise kill it and re-spawn on the next fallback tier. Note the failure in `observed.md`.
 
 ## 6. Review every report yourself
 

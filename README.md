@@ -1,6 +1,6 @@
 # conductor: a Claude Code skill for herdr
 
-Claude (Opus) is the brain: it brainstorms with you, plans, splits the work into small tasks, and reviews every result. Free agents do the typing: **agy** (Antigravity CLI, Gemini), **OpenCode** with free OpenRouter models, and Claude Sonnet/Haiku only when really needed. Every worker gets its own pane in the [Herdr app](https://herdr.dev).
+Claude (Opus) is the brain: it brainstorms with you, plans, splits the work into small tasks, and reviews every result. Free agents do the typing: **agy** (Antigravity CLI, Gemini), **OpenCode** with its built-in free models and free OpenRouter models, and Claude Sonnet/Haiku only when really needed. Every worker gets its own pane in the [Herdr app](https://herdr.dev).
 
 - **Organised tabs, auto-tiled, labelled.** Tabs open as needed, and each one tiles into an even grid:
   | tab | holds | panes per tab |
@@ -11,7 +11,7 @@ Claude (Opus) is the brain: it brainstorms with you, plans, splits the work into
 
   Every pane header shows the worker and its tier, for example `code-auth · agy-high`. Opus's pane reads `opus · orchestrator`. Tabs appear without switching your view and disappear when empty.
 - **Workers close themselves** once they report `done`. Blocked or failed workers stay open for Opus to handle. Plain terminals (`-Tier shell`) close when their command ends.
-- **$0 by design.** `spawn.ps1` has a fixed tier table that acts as an allow-list. Paid OpenRouter models and Opus/Fable workers are refused.
+- **$0 by design.** `spawn.ps1` has a fixed tier table that acts as an allow-list. Paid models (anything not marked free on OpenRouter or OpenCode) and Opus/Fable workers are refused.
 - **Token-lean.** Workers report in one line with `hc send`. Claude reads that plus the git diff, never worker transcripts. Waiting costs nothing.
 - **Less hallucination.** Small tasks with explicit file ownership and a Check command. Claude re-runs every check itself.
 
@@ -36,7 +36,7 @@ Close cmd and open a **new** one, so the PATH updates.
 **3. Log in to each agent once, then close it:**
 - `claude`: log in when asked (Claude Pro/Max plan), then type `/exit`.
 - `agy`: sign in with Google in the browser that opens, then exit (`Ctrl+C`).
-- `opencode`: type `/connect`, choose **OpenRouter**, paste your free key from [openrouter.ai/keys](https://openrouter.ai/keys), then exit. (Or run `opencode auth login`.)
+- `opencode`: its built-in free models need no login. For extra free models, type `/connect`, choose **OpenRouter**, paste your free key from [openrouter.ai/keys](https://openrouter.ai/keys), then exit (or run `opencode auth login`). This part is optional.
 
 **4. Open the Herdr app** (it's needed for the pane labels), then in any cmd window install conductor and run the setup with one copy-paste:
 ```bat
@@ -63,12 +63,13 @@ cd /d "%USERPROFILE%\.claude\skills\conductor" && git pull
 ## Free limits to know
 
 - **agy** (Google account, Gemini 4 Hydrogen) is the main free workhorse. `agy usage` shows its 5-hour and weekly quota.
-- **OpenRouter free models: only about 50 requests per day per account**, and one small task takes several of them. The skill treats OpenCode as a small daily extra and switches to agy when the cap hits.
+- **OpenCode's built-in free models** (`zen-*` tiers, such as DeepSeek V4.1 Flash) are the second free source. They have their own limits, and free preview models can be removed by OpenCode.
+- **OpenRouter free models: only about 50 requests per day per account**, and one small task takes several of them. The skill uses them as a small extra and switches to agy or `zen-*` when the cap hits.
 - **Claude Sonnet/Haiku workers** use your Claude plan, so the skill only uses them as a last resort.
 
 ## Customize
 
-- **Models:** edit the tier table in `spawn.ps1` and the matching table in `routing.md`. Many free OpenRouter models can't call tools. Test one first: `opencode run -m openrouter/<id>:free --auto "create ok.txt"`.
+- **Models:** edit the tier table in `spawn.ps1` and the matching table in `routing.md`. Many free models can't call tools. Test one first: `opencode run -m opencode/<id>-free --auto "create ok.txt"` (or `openrouter/<id>:free`).
 - **Coder tab size:** `$CoderCap` at the top of `spawn.ps1`.
 - **Routing:** `routing.md`. Claude records which tiers pass or fail in a local, git-ignored `observed.md`.
 - **Worker rules:** `worker.md`.

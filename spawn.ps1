@@ -30,6 +30,8 @@ function Get-Placement($root, $myPane, [double]$aspect) {
   $t = $c | Sort-Object { $_.w * $_.h } -Descending | Select-Object -First 1
   @{ pane = $t.id; dir = $(if ($t.w -ge $t.h) { 'right' } else { 'down' }) }
 }
+# Free = OpenRouter ':free' ids, or OpenCode's built-in (Zen) ids ending in '-free'. Never loosen this.
+function Test-FreeModel($m) { $m -match '^openrouter/[^~\s]+:free$' -or $m -match '^opencode/[a-z0-9.-]+-free$' }
 # Which tab gets the worker, given pane counts per tab name.
 function Select-Tab([string]$name, $count) {
   if ($name -notlike 'code-*') { return 'support' }
@@ -51,6 +53,8 @@ if ($SelfTest) {
   if ((Select-Tab 'code-a' @{ coders = 5; 'coders 2' = 8 }) -ne 'coders') { throw 'reuse freed coders slot' }
   if ((Select-Tab 'dbg-a' @{ support = 40 }) -ne 'support') { throw 'support uncapped' }
   if ((Select-Tab 'web-a' @{ coders = 8 }) -ne 'support') { throw 'non-code never in coders' }
+  foreach ($m in 'openrouter/nvidia/nemotron-3.5-lightning:free', 'opencode/deepseek-v4.1-flash-free') { if (-not (Test-FreeModel $m)) { throw "free refused: $m" } }
+  foreach ($m in 'openrouter/anthropic/claude-opus', 'openrouter/~x:free', 'opencode/big-pickle', 'opencode/gpt-5', 'anthropic/x-free') { if (Test-FreeModel $m) { throw "paid allowed: $m" } }
   'selftest ok'; return
 }
 
@@ -67,7 +71,7 @@ $msg = "You are worker '$Name'; the orchestrator's hc address is $env:HC_TERMINA
 
 # The tier table is the free-only allow-list: nothing outside it can start. Never add paid models.
 function OC($m) {
-  if ($m -notmatch '^openrouter/[^~\s]+:free$') { throw "Refused, not a free OpenRouter model: $m" }
+  if (-not (Test-FreeModel $m)) { throw "Refused, not a free model: $m" }
   'opencode', 'mini', '-m', $m, '--prompt', $msg
 }
 $argv = switch -regex ($Tier) {
@@ -77,6 +81,9 @@ $argv = switch -regex ($Tier) {
   '^oc-fast$' { OC 'openrouter/nvidia/nemotron-3.5-lightning:free' }
   '^oc-light$' { OC 'openrouter/baidu/ernie-5.5-flash-preview:free' }
   '^oc-vision$' { OC 'openrouter/nvidia/nemotron-3.5-super-vl:free' }
+  '^zen-deepseek$' { OC 'opencode/deepseek-v4.1-flash-free' }
+  '^zen-mimo$' { OC 'opencode/mimo-v2.6-flash-free' }
+  '^zen-hy$' { OC 'opencode/hy4-flash-free' }
   '^oc$' { OC $Model }
   '^shell$' { if (-not $Command) { throw '-Tier shell needs -Command' }; 'pwsh', '-NoLogo', '-Command', $Command }  # pane closes when it ends
   default { throw "Unknown tier '$Tier'. See routing.md." }
