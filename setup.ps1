@@ -23,6 +23,15 @@ function Add-UserPath($dir) {
   $k.Close()
   [Environment]::SetEnvironmentVariable('CONDUCTOR_SETUP', '1', 'User'); [Environment]::SetEnvironmentVariable('CONDUCTOR_SETUP', $null, 'User')  # tells Windows PATH changed
 }
+# Playwright MCP (browser tools for workers) is optional: it needs Node.js 20+ (npx) and Edge or Chrome.
+function Get-Browser {
+  foreach ($b in @(@('msedge', "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"), @('msedge', "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"), @('msedge', "$env:LOCALAPPDATA\Microsoft\Edge\Application\msedge.exe"),
+                   @('chrome', "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"), @('chrome', "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe"), @('chrome', "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe"))) {
+    if (Test-Path $b[1]) { return $b }
+  }
+}
+$Browser = Get-Browser
+$Playwright = if ((Has 'npx') -and $Browser) { @('@playwright/mcp@latest', '--browser', $Browser[0], '--executable-path', $Browser[1], '--headless', '--isolated') }
 function Get-File($url, $out) { curl.exe -fsSL -o $out $url; $LASTEXITCODE -eq 0 }
 function Install-Cmd($url) { $f = Join-Path $env:TEMP 'conductor-install.cmd'; if (Get-File $url $f) { & $f; Remove-Item $f -ErrorAction SilentlyContinue } }
 # OpenCode's official standalone build (no Node/npm): unzip opencode.exe and put it on PATH.
@@ -70,22 +79,28 @@ foreach ($p in $plugins) {
   if ($LASTEXITCODE -eq 0) { Say "  added    $($p.id)" Green } else { Say "  FAILED   $($p.id): $($out.Trim())" Red }
 }
 
-Say "`n== 3/7 agy: same plugins (imported from Claude Code) + Context7 docs MCP" Cyan
+Say "`n== 3/7 agy: same plugins (imported from Claude Code) + Context7 docs + Playwright browser (optional)" Cyan
 if (Has 'agy') {
   $out = agy plugin import claude 2>&1 | Out-String
   $lines = @($out -split "`n" | Where-Object { $_ -match '\[(ok|skip)\]' })
   if ($lines) { $lines | ForEach-Object { Say "  $($_.Trim())" Green } } else { Say "  not yet: log in to agy (run: agy), then run setup again" Yellow }
   if ((agy mcp list 2>&1 | Out-String) -match 'context7') { Say "  ok       context7 (already)" Green }
   else { agy mcp add context7 $Context7 2>&1 | Out-Null; Say "  added    context7" Green }
+  if (-not $Playwright) { Say "  skipped  playwright browser tools (optional: needs Node.js 20+ and Edge or Chrome)" Yellow }
+  elseif ((agy mcp list 2>&1 | Out-String) -match 'playwright') { Say "  ok       playwright (already)" Green }
+  else { agy mcp add playwright npx -- @Playwright 2>&1 | Out-Null; Say "  added    playwright ($($Browser[0]), headless)" Green }
 } else { Say "  skipped (agy not installed)" Yellow }
 
-Say "`n== 4/7 OpenCode: ponytail plugin + unslop skill + Context7 docs MCP" Cyan
+Say "`n== 4/7 OpenCode: ponytail plugin + unslop skill + Context7 docs + Playwright browser (optional)" Cyan
 if (Has 'opencode') {
   $cfg = Join-Path $HOME '.config/opencode/opencode.json'
   if ((Test-Path $cfg) -and ((Read-Text $cfg) -match 'dietrichgebert/ponytail')) { Say "  ok       ponytail (already in opencode.json)" Green }
   else { opencode plugin add '@dietrichgebert/ponytail' 2>&1 | Out-Null; Say "  added    ponytail" Green }
   if ((Test-Path $cfg) -and ((Read-Text $cfg) -match 'context7')) { Say "  ok       context7 (already)" Green }
   else { opencode mcp add context7 --url $Context7 --global 2>&1 | Out-Null; Say "  added    context7" Green }
+  if (-not $Playwright) { Say "  skipped  playwright browser tools (optional: needs Node.js 20+ and Edge or Chrome)" Yellow }
+  elseif ((Test-Path $cfg) -and ((Read-Text $cfg) -match 'playwright')) { Say "  ok       playwright (already)" Green }
+  else { opencode mcp add playwright --global -- npx @Playwright 2>&1 | Out-Null; Say "  added    playwright ($($Browser[0]), headless)" Green }
   # OpenCode reads ~/.config/opencode/skills; take unslop from Claude's plugin cache.
   $src = Get-ChildItem (Join-Path $HOME '.claude/plugins/cache/heydamir/unslop') -Directory -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending | ForEach-Object { Join-Path $_.FullName 'skills/unslop' } | Where-Object { Test-Path $_ } | Select-Object -First 1
