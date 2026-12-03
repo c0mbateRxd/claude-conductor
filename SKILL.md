@@ -22,7 +22,20 @@ The rest is plain `hc` (run `hc --help` if needed). Don't load the `herdr` skill
 
 ## 1. Brainstorm (you only, no workers)
 
-If this chat already settled the idea (the user brainstormed with you, then ran `/conductor build <idea>`), don't brainstorm again: write the plan from what was agreed, show it in 3 lines, and go. Otherwise clarify with the user until the goal and done-criteria are unambiguous. For big designs, offer `egm-brainstorm` / `egm-review` (egm runs on your side only). Write `.conductor/plan.md`: goal, tasks, dependencies, file ownership. If the project is not a git repo, ask to `git init` so diffs stay reviewable.
+If this chat already settled the idea (the user brainstormed with you, then ran `/conductor build <idea>`), don't brainstorm again: write the plan from what was agreed, show it in 3 lines, and go. Otherwise clarify with the user until the goal and done-criteria are unambiguous. For big designs, offer `egm-brainstorm` / `egm-review` (egm runs on your side only). Write `.conductor/plan.md`: goal, tasks, dependencies, file ownership, and a **Status** table (`| task | tier | status | note |`, status = todo, running, review, merged, dropped or failed). Update its row whenever a task changes state: one small edit, and it's what makes resume possible. If the project is not a git repo, ask to `git init` so diffs stay reviewable.
+
+## Resume (`/conductor resume`, or a new session finds `.conductor/plan.md` mid-job)
+
+1. Read `.conductor/plan.md` and its Status table.
+2. Compare with reality: `hc ls` (live workers), `git worktree list` (worker copies), `.conductor/results/` (reports written to file).
+3. For each task not `merged` or `dropped`:
+   - its worker is live: wait for its report;
+   - its worker is gone but its worktree has changes: review them (section 6);
+   - its worker is gone and nothing changed: spawn it again on the same tier;
+   - `todo`: spawn it as normal once its dependencies are merged.
+4. Fix the Status table, tell the user in 3 lines where things stand, and continue.
+
+Workers are children of your terminal. Restarting `claude` in the same pane keeps them alive and reporting. Closing the pane kills them, but their worktrees and files remain.
 
 ## 2. Split
 

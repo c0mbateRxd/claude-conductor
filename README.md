@@ -52,6 +52,8 @@ Then it sets everything up:
 ```
 /conductor build <the thing>
 ```
+If a session closes mid-job, start `claude` again in the same folder and type `/conductor resume`. Opus rebuilds the state from `.conductor/plan.md`, the live workers and their worktrees, and continues.
+
 You can also brainstorm with Opus first in the same chat and run `/conductor build <what we decided>` when you're ready. It builds from what you agreed instead of asking again.
 
 ## Free limits to know
