@@ -52,13 +52,58 @@ Then it sets everything up:
 
 **3. Open the Herdr app and run the step 1 line again.** This finishes the parts that needed a login or Herdr running (agy plugins, pane labels). It's safe to re-run anytime, and it's also how you **update** conductor later.
 
-**4. Use it.** In Herdr, start `claude` in your project folder (on Opus) and type:
-```
-/conductor build <the thing>
-```
-If a session closes mid-job, start `claude` again in the same folder and type `/conductor resume`. Opus rebuilds the state from `.conductor/plan.md`, the live workers and their worktrees, and continues.
+**4. Use it.** See the workflow below.
 
-You can also brainstorm with Opus first in the same chat and run `/conductor build <what we decided>` when you're ready. It builds from what you agreed instead of asking again.
+## The workflow: from idea to built code
+
+Choose the path by the size of the job:
+
+| job | example | what to type |
+|---|---|---|
+| **small** | a bug fix, a tweak | `/conductor fix <what's wrong>` |
+| **medium** | one feature | talk it through with Opus, then `/conductor build <what we decided>` |
+| **big** | a new app, a large refactor | the full path below: design with egm, then build with conductor |
+
+### The full path (big jobs)
+
+**0. Start.** Open the Herdr app, then in a terminal there:
+```bat
+cd /d C:\path	o\your\project
+git init
+claude
+```
+In Claude, type `/model opus` if it isn't already on Opus. (`git init` is only needed for a new project. Workers each get their own copy of the repo, and that needs git.)
+
+**1. Brainstorm.** Type `/egm:egm-brainstorm <your idea in a few lines>`. Opus asks clarifying questions and you answer them, until it ends with a short concepts brief. Make the big decisions here: what it does, what it doesn't do, and the tech stack.
+
+**2. Write the design.** Type `/egm:egm-draft`. Opus writes the design doc section by section into `docs/designs/<name>.md`, and you approve or change each section.
+
+**3. Review it with fresh eyes.** Type `/egm:egm-review docs/designs/<name>.md`. Independent "goldfish" reviewers read only the doc, without your chat, and check it in five passes: scope, clarity, design, scope again, and readiness to build.
+
+**4. Settle the findings.** Type `/egm:egm-resolve`. Go through what the reviewers found, accept the fixes you agree with, and decide the trade-offs.
+
+**5. Commit the design.** Workers' copies start from your last commit, so this is how they get to read it:
+```bat
+git add -A && git commit -m "design: <name>"
+```
+
+**6. Free up Opus, then build.** Type `/clear` (the doc now holds every decision, and a fresh context makes each Opus turn cheaper), then:
+```
+/conductor build from docs/designs/<name>.md
+```
+Opus splits the doc into small tasks, shows you a 3-line plan and starts the workers. Each task points to its section of the doc.
+
+**7. Watch, or walk away.** Workers appear in the **coders** and **support** tabs, and the status bar at the bottom shows how many are running and whether any need you. Opus reviews each result, re-runs its check, merges the good ones and retries the rest on a stronger model. You only need to answer when Opus asks you something.
+
+**8. If the session closes mid-job,** start `claude` in the same folder and type `/conductor resume`.
+
+**9. Finish.** Opus tells you what shipped, what it verified and any open risks. Everything is merged into your branch, so push when you're happy.
+
+### Tips for the best results at the lowest cost
+- **egm's reviewers run on Claude Sonnet,** which uses your Claude plan, not free models. Run `egm-review` once per big design. Use `/egm:egm-review-loop` only for documents other people will read.
+- **Don't build with `egm-lite`.** Its "exec" step writes code inside Opus's session with Claude models. Conductor does the building with free workers instead.
+- **Medium jobs don't need egm.** A few messages with Opus, then `/conductor build <what we decided>`, is enough: conductor builds from what you agreed without asking again.
+- **Keep the design doc as the source of truth.** If you change your mind mid-build, update the doc, commit it, and tell Opus.
 
 ## Free limits to know
 
