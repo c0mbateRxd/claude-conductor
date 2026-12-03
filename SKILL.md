@@ -78,7 +78,7 @@ Worker rules and the report format come from `worker.md` automatically. You writ
 - Then end your turn, or keep doing your own work. Workers report with `hc send`, which arrives as your next input: `<name>: STATUS done|blocked|failed - ...`. Waiting this way costs zero tokens.
 - To block mid-turn instead, run `hc wait --children any >/dev/null; hc ls`. Never `sleep` or poll.
 - hc notifies you itself when a worker is blocked, errors or exits. Then run `hc read <name> --lines 0`.
-  - **Folder trust** prompt: spawn.ps1 already accepts it for a new worktree, so a "blocked (permission)" right after spawning usually clears by itself. If it's still asking about the project folder or its `.conductor\wt\` path, accept it (agy: `hc keys <name> enter`; claude: `hc keys <name> down enter`).
+  - **Folder trust** prompt: spawn.ps1 answers it for the worker's own folder (its worktree, or the project folder), so a "blocked (permission)" right after spawning clears by itself within seconds. If a worker is still stuck on it, check `hc read <name> --lines 0`: accept only if it names the project or its `.conductor\wt\` path (agy: `hc keys <name> enter`; claude: `hc keys <name> down`, then `hc keys <name> enter`).
   - Anything else: show the user and ask.
 - **Stuck:** a worker with no file changes and no report after ~5 minutes on a small task (some free models hang). Check `hc read <name> --lines 20`. If it shows `Rate limit` / `free-models-per-day` / a usage limit, re-spawn on the pair's other engine and skip that family for the day (routing.md, Quotas). Otherwise kill it and treat it as a failure (the ladder). Note the failure in `observed.md`.
 
@@ -87,6 +87,7 @@ Worker rules and the report format come from `worker.md` automatically. You writ
 1. Read the report (and the results file it mentions; with a worktree it's in `.conductor/wt/<task>/.conductor/results/`).
 2. Review its changes: `git -C .conductor/wt/<task> status --short` and `git -C .conductor/wt/<task> diff` (no worktree: `git diff -- <its files>`).
 3. Run the Check yourself, inside the worktree. Never accept on the worker's word.
+   - **Bigger or riskier diffs** (over ~50 changed lines, or touching auth, data, money, or deletes): also run the `ponytail:ponytail-review` skill on the worktree's diff. It checks logic, safety, load, tests and bloat. Rework what it flags as a real problem, and skip its nits.
 4. Accept: `powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/conductor/merge.ps1" -Name <task>` commits the worktree, merges its branch and removes it. Reject for good: add `-Drop`. On `CONFLICT` your branch is unchanged: resolve it yourself if it's small, else drop it and re-spawn the task from the new HEAD.
 
 - Workers that report `done` **close themselves**. A `blocked` or `failed` worker stays open: `hc send <name> "<fix>"` or kill it.

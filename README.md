@@ -15,7 +15,8 @@ Claude (Opus) is the brain: it brainstorms with you, plans, splits the work into
 - **Load shared between agy and OpenCode.** Very complex code always goes to agy at max effort. Every other task type has a pair of free engines (normal code: agy / OpenCode DeepSeek; easy code and debugging: OpenCode / agy; crawling: OpenCode / agy...), and Opus picks whichever has fewer workers running. If a task keeps failing, it moves to the other engine one level stronger, then to Claude Sonnet as the last resort. Details in `routing.md`.
 - **$0 by design.** `spawn.ps1` has a fixed tier table that acts as an allow-list. Paid models (anything not marked free on OpenRouter or OpenCode) and Opus/Fable workers are refused.
 - **Token-lean.** Workers report in one line with `hc send`. Claude reads that plus the git diff, never worker transcripts. Waiting costs nothing.
-- **Less hallucination.** Small tasks with explicit file ownership and a Check command. Claude re-runs every check itself.
+- **Less hallucination.** Small tasks with explicit file ownership and a Check command. Claude re-runs every check itself, and bigger or riskier diffs also get a `ponytail-review` pass before merging.
+- **No "trust this folder?" stops.** agy and Claude ask that for every new folder (each worker copy is one). `spawn.ps1` answers yes automatically, but only when the prompt names that worker's own folder.
 
 ## Setup (Windows 10/11, in cmd)
 

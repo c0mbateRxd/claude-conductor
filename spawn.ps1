@@ -73,18 +73,20 @@ Set-Content (Join-Path $cwd '.conductor/.gitignore') '*'
 $results = Join-Path $cwd '.conductor/results'
 
 # Worktree: the worker edits its own copy, so parallel workers never overwrite each other.
+# Windows PowerShell 5.1 turns any git stderr into a fatal error under 'Stop', so git runs through Invoke-Git.
+function Invoke-Git { $ErrorActionPreference = 'Continue'; & git.exe @args 2>$null }
 $workDir = $cwd; $newWt = $false; $wt = $null
-$top = if ($Tier -ne 'shell' -and -not $NoWorktree) { git -C $cwd rev-parse --show-toplevel 2>$null }
-if ($top -and (git -C $cwd rev-parse --verify -q HEAD 2>$null)) {
+$top = if ($Tier -ne 'shell' -and -not $NoWorktree) { Invoke-Git -C $cwd rev-parse --show-toplevel }
+if ($top -and (Invoke-Git -C $cwd rev-parse --verify -q HEAD)) {
   $top = [IO.Path]::GetFullPath($top)
   $base = $Name -replace '-r\d+$', ''
   $wt = Join-Path $cwd ".conductor/wt/$base"
-  $exclude = Join-Path (git -C $top rev-parse --path-format=absolute --git-common-dir) 'info/exclude'
+  $exclude = Join-Path (Invoke-Git -C $top rev-parse --path-format=absolute --git-common-dir) 'info/exclude'
   # Local-only ignores (never committed): conductor's own files and Python bytecode stay out of worker commits.
   if (-not ((Test-Path $exclude) -and (Select-String -Path $exclude -SimpleMatch '.conductor/' -Quiet))) { New-Item -ItemType Directory -Force (Split-Path $exclude) | Out-Null; Add-Content $exclude '.conductor/', '__pycache__/', '*.pyc' }
   if (-not (Test-Path $wt)) {
-    $hasBranch = git -C $top rev-parse --verify -q "refs/heads/conductor/$base" 2>$null
-    if ($hasBranch) { git -C $top worktree add -q $wt "conductor/$base" 2>&1 | Out-Null } else { git -C $top worktree add -q -b "conductor/$base" $wt HEAD 2>&1 | Out-Null }
+    $hasBranch = Invoke-Git -C $top rev-parse --verify -q "refs/heads/conductor/$base"
+    if ($hasBranch) { Invoke-Git -C $top worktree add -q $wt "conductor/$base" | Out-Null } else { Invoke-Git -C $top worktree add -q -b "conductor/$base" $wt HEAD | Out-Null }
     if ($LASTEXITCODE -ne 0) { throw "git worktree add failed for $wt" }
     $newWt = $true
   }
@@ -95,7 +97,7 @@ if ($top -and (git -C $cwd rev-parse --verify -q HEAD 2>$null)) {
   }
   $rel = [IO.Path]::GetFullPath($cwd).Substring($top.TrimEnd('\').Length).TrimStart('\')
   $workDir = if ($rel) { Join-Path $wt $rel } else { $wt }
-  if (git -C $top status --porcelain --untracked-files=no) { Write-Warning "Uncommitted changes in $top are not in the worker's copy. Commit before spawning." }
+  if (Invoke-Git -C $top status --porcelain --untracked-files=no) { Write-Warning "Uncommitted changes in $top are not in the worker's copy. Commit before spawning." }
 }
 
 # Every project path the worker sees must be inside its own folder, or it may edit the main folder instead.
@@ -181,17 +183,26 @@ try {
   hc label $w.address "herdr.space=$($mine.space)" "herdr.tab=$id" | Out-Null
   if (-not $catTabs[$tabName]) { Wait-Pane $w.address; herdr-app do tab.rename --id $id --name $tabName | Out-Null }
 }
-# A fresh worktree is a new folder, so agy/claude ask "trust this folder?". Accept only that exact prompt.
-if ($newWt -and $Tier -match '^(agy|claude)-') {
-  $leaf = '\.conductor[\\/]wt[\\/]' + [regex]::Escape($base)
-  for ($i = 0; $i -lt 60; $i++) {
+# agy/claude ask "trust this folder?" for every folder they haven't seen (each new worktree, a new project).
+# Answer yes only when the prompt names this worker's own folder.
+if ($Tier -match '^(agy|claude)-') {
+  $leaf = [regex]::Escape(((Split-Path $workDir -Leaf) -replace '\s', ''))  # extra parens: a bare comma would be a 2nd argument
+  $working = 0
+  for ($i = 0; $i -lt 60; $i++) {  # up to 15 s
     $g = hc get $w.address --json | Out-String | ConvertFrom-Json
-    if ($g.state -ne 'live' -or ($g.status -and $g.status -ne 'blocked')) { break }  # already trusted: it went straight to work
-    if ($g.status -eq 'blocked') {
+    if ($g.state -ne 'live') { break }
+    $st = if ($g.status -is [string]) { $g.status } else { $g.status.state }  # hc reports {state, kind, msg}
+    if ($st -eq 'blocked') {
       $scr = (hc read $w.address --lines 0 | Out-String) -replace '\s', ''
-      if ($scr -match 'trust' -and $scr -match $leaf) { if ($Tier -like 'agy-*') { hc keys $w.address enter | Out-Null } else { hc keys $w.address down enter | Out-Null } }
+      if ($scr -match 'trust' -and $scr -match $leaf) {
+        Start-Sleep -Milliseconds 600  # the dialog drops keys that arrive while it's still drawing
+        if ($Tier -like 'claude-*') { hc keys $w.address down | Out-Null; Start-Sleep -Milliseconds 300 }  # claude lists "No, exit" first
+        hc keys $w.address enter | Out-Null
+      }
       break
     }
+    # Startup can report "working" before the dialog appears: only a steady 2 s of it means "already trusted".
+    if ($st -eq 'working') { $working++; if ($working -ge 8) { break } } else { $working = 0 }
     Start-Sleep -Milliseconds 250
   }
 }
