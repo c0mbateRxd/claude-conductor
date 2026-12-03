@@ -2,7 +2,8 @@
 
 Claude (Opus) is the brain: it brainstorms with you, plans, splits the work into small tasks, and reviews every result. Cheaper or free agents do the typing (agy / Antigravity CLI, OpenCode with free OpenRouter models, and Claude Sonnet/Haiku only when really needed). Each worker gets its own pane in the [herdr](https://herdr.dev) app.
 
-- **Visible workers, auto-tiled.** Your Claude keeps the left half. Workers fill the right half as an even grid: each new one splits the biggest worker pane along its longer side.
+- **Visible workers, auto-tiled.** Your Claude keeps the left half of its tab, next to at most 3 *main* workers (`-Main`). Every other worker goes to a background **workers** tab. Both tabs tile into an even grid: each new pane splits the biggest one along its longer side.
+  Placing a background worker flips the view to that tab for about a second, then your focus comes back.
 - **$0 by design.** `spawn.ps1` has a fixed tier table that acts as an allow-list. Paid OpenRouter models and Opus/Fable workers are refused.
 - **Token-lean.** Workers report back in one line with `hc send`. Claude reads that plus the git diff, never worker transcripts. Waiting costs nothing: reports arrive as Claude's next input.
 - **Less hallucination.** Small tasks with explicit file ownership and a Check command. Claude re-runs every check itself.
@@ -53,11 +54,12 @@ Claude asks questions until the plan is clear, writes `.conductor/plan.md`, then
 | `SKILL.md` | the orchestrator workflow Claude follows |
 | `routing.md` | which tier for which task, fallbacks, load balancing |
 | `worker.md` | rules every worker reads first |
-| `spawn.ps1` | starts a worker with `hc` and tiles its pane (`-SelfTest` checks the tiling math) |
+| `spawn.ps1` | starts a worker with `hc` and tiles its pane: `-Main` = next to Claude (max 3), default = workers tab (`-SelfTest` checks the tiling math) |
 
 ## Known limits
 
 - hc templates don't work on Windows (hc 0.1.21 runs them through `sh`), so workers start with plain `hc run`.
+- herdr-app has a single window, so the 'second window' is a tab. If you type while a background worker is being placed, a keystroke can land in that worker.
 - OpenCode workers report no status to hc. Their `hc send` report is the "done" signal.
 - The first time agy or Claude runs in a new folder, it asks "trust this folder?". The orchestrator accepts it for the project folder only.
 

@@ -48,7 +48,11 @@ Use names like `t1`, `t2-api`. Worker rules and the report format come from `wor
 
 ## 5. Spawn, then let reports come to you
 
-- Spawn every independent task in one Bash call, chained with `&&`. Each worker becomes a pane in your tab.
+- Spawn every independent task in one Bash call, chained with `&&`.
+- **Where they appear:**
+  - Add `-Main` for at most 3 workers: the critical path, the riskiest, or the ones the user will want to watch. They tile next to you in your tab.
+  - Everything else goes to the background **workers** tab, auto-tiled into a grid.
+  - A 4th `-Main` is refused. Once a main worker is accepted and killed, its slot is free again.
 - Then end your turn, or keep doing your own work. Workers report with `hc send`, which arrives as your next input: `<name>: STATUS done|blocked|failed - ...`. Waiting this way costs zero tokens.
 - To block mid-turn instead, run `hc wait --children any >/dev/null; hc ls`. Never `sleep` or poll.
 - hc notifies you itself when a worker is blocked, errors or exits. Then run `hc read <name> --lines 0`.

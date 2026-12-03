@@ -1,7 +1,8 @@
-# spawn.ps1 -Name t1 -Tier agy-high [-Model openrouter/...:free]
+# spawn.ps1 -Name t1 -Tier agy-high [-Main] [-Model openrouter/...:free]
+#   -Main: tile next to Opus (max 3). Default: tile into the background "workers" tab.
 # Starts a worker (a child of this hc terminal) and tiles it into the orchestrator's herdr tab.
 # Its task is .conductor/tasks/<Name>.md.   spawn.ps1 -SelfTest checks the tiling math.
-param([string]$Name, [string]$Tier, [string]$Model, [switch]$SelfTest)
+param([string]$Name, [string]$Tier, [string]$Model, [switch]$Main, [switch]$SelfTest)
 $ErrorActionPreference = 'Stop'
 
 # Tiling: the orchestrator keeps its pane; each new worker splits the biggest worker pane
@@ -37,7 +38,7 @@ if ($SelfTest) {
   'selftest ok'; return
 }
 
-if (-not $Name -or -not $Tier) { throw 'Usage: spawn.ps1 -Name t1 -Tier agy-high [-Model openrouter/...:free]' }
+if (-not $Name -or -not $Tier) { throw 'Usage: spawn.ps1 -Name t1 -Tier agy-high [-Main] [-Model openrouter/...:free]' }
 if (-not $env:HC_TERMINAL_ID) { throw 'Not inside herdr (HC_TERMINAL_ID unset).' }
 if ($Name -notmatch '^[a-z][a-z0-9_-]{0,31}$') { throw "Name must match [a-z][a-z0-9_-]{0,31}: $Name" }
 $cwd = (Get-Location).Path
@@ -64,34 +65,60 @@ $argv = switch -regex ($Tier) {
   default { throw "Unknown tier '$Tier'. See routing.md." }
 }
 
+# Opus's tab holds Opus plus at most 3 -Main workers; every other worker goes to a "workers" tab.
+$ls = herdr-app ls | ConvertFrom-Json
+$mine = $null; $mySpace = $null
+foreach ($s in $ls.spaces) { foreach ($t in $s.tabs) { foreach ($x in $t.terminals) { if ($x.terminal -eq $env:HC_TERMINAL_ID) { $mySpace = $s; $mine = [pscustomobject]@{ space = $s.id; tab = $t.id; pane = $x.pane; n = @($t.terminals).Count } } } } }
+if ($Main -and $mine -and $mine.n -ge 4) { throw 'Main tab already holds 3 workers. Spawn without -Main (workers tab), or close one first.' }
+
 # Start hidden (no herdr labels) so herdr doesn't auto-place it; then give it a pane where the tiler says.
 $w = hc run --bg --json --name $Name --cwd $cwd '--' @argv | ConvertFrom-Json
 if (-not $w.address) { throw "hc run failed: $w" }
+$docsPath = Join-Path $env:LOCALAPPDATA 'herdr-core/Default/docs.json'  # undocumented herdr-core file; fallback below
+function Wait-Pane($id) { for ($i = 0; $i -lt 50 -and -not (Select-String -Path $docsPath -SimpleMatch "`"$id`"" -Quiet); $i++) { Start-Sleep -Milliseconds 100 } }
+
+# terminal.keep splits the *focused* pane, so: wait until herdr knows the new terminal, focus the target,
+# keep, wait for the pane to land (it grabs focus when it does), then hand focus back. For a target in
+# another tab the person's view flips there for that moment.
+function Set-Pane($target, $dir) {
+  for ($i = 0; $i -lt 30 -and -not ((herdr-app ls | Out-String) -match "`"$($w.address)`""); $i++) { Start-Sleep -Milliseconds 100 }
+  $back = (herdr-app status | ConvertFrom-Json).focused_pane
+  herdr-app do pane.focus --pane $target | Out-Null
+  for ($k = 0; $k -lt 30; $k++) {
+    $r = herdr-app do terminal.keep --terminal $w.address --place $dir | ConvertFrom-Json
+    if ($r.error -notmatch 'no running terminal') { break }
+    Start-Sleep -Milliseconds 100
+  }
+  if (-not $r.error) { Wait-Pane $r.pane }
+  if ($back) { herdr-app do pane.focus --pane $back | Out-Null }
+  if ($r.error) { throw $r.error }
+}
+
+$where = 'main'
 try {
-  $ls = herdr-app ls | ConvertFrom-Json
-  $mine = foreach ($s in $ls.spaces) { foreach ($t in $s.tabs) { foreach ($x in $t.terminals) { if ($x.terminal -eq $env:HC_TERMINAL_ID) { [pscustomobject]@{ space = $s.id; tab = $t.id; pane = $x.pane } } } } }
-  $docs = Get-Content (Join-Path $env:LOCALAPPDATA 'herdr-core/Default/docs.json') -Raw | ConvertFrom-Json  # undocumented; fallback below
-  $root = ($docs.'herdr-app'.value.spaces.tabs | Where-Object id -eq $mine.tab).root
+  $tabs = (Get-Content $docsPath -Raw | ConvertFrom-Json).'herdr-app'.value.spaces.tabs
   $b = (Get-Content (Join-Path $HOME '.config/herdr-app/window.json') -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json).bounds
   $aspect = if ($b) { $b[2] / $b[3] } else { 16 / 9 }
-  $p = Get-Placement $root $mine.pane $aspect
-  $back = (herdr-app status | ConvertFrom-Json).focused_pane
-  # terminal.keep splits the focused pane, so focus the target briefly and hand focus back.
-  herdr-app do pane.focus --pane $p.pane | Out-Null
-  # herdr-app learns of a new hc terminal a moment after hc run returns; retry until it does.
-  for ($k = 0; $k -lt 30; $k++) {
-    $r = herdr-app do terminal.keep --terminal $w.address --place $p.dir | ConvertFrom-Json
-    if ($r.error -notmatch 'no running terminal') { break }
-    Start-Sleep -Milliseconds 200
+  if ($Main) {
+    $p = Get-Placement ($tabs | Where-Object id -eq $mine.tab).root $mine.pane $aspect
+    Set-Pane $p.pane $p.dir
+  } else {
+    $where = 'workers'
+    $wt = @($mySpace.tabs | Where-Object name -eq 'workers')[0]
+    if (-not $wt) {
+      # First background worker: an unknown tab id makes herdr create that tab without switching the view.
+      $id = 'tb' + [guid]::NewGuid().ToString('N')
+      hc label $w.address "herdr.space=$($mine.space)" "herdr.tab=$id" | Out-Null
+      Wait-Pane $w.address
+      herdr-app do tab.rename --id $id --name workers | Out-Null
+    } else {
+      $p = Get-Placement ($tabs | Where-Object id -eq $wt.id).root '' $aspect
+      Set-Pane $p.pane $p.dir
+    }
   }
-  if ($r.error) { if ($back) { herdr-app do pane.focus --pane $back | Out-Null }; throw $r.error }
-  # keep applies asynchronously (and focuses the new pane when it lands): wait for it, then hand focus back,
-  # so a back-to-back spawn tiles from fresh state and the person's focus is restored last.
-  $docsPath = Join-Path $env:LOCALAPPDATA 'herdr-core/Default/docs.json'
-  for ($i = 0; $i -lt 50 -and -not (Select-String -Path $docsPath -SimpleMatch "`"$($r.pane)`"" -Quiet); $i++) { Start-Sleep -Milliseconds 100 }
-  if ($back) { herdr-app do pane.focus --pane $back | Out-Null }
 } catch {
-  # Fallback: let herdr place it (it may get narrow, but stays visible).
+  # Fallback: let herdr place it in Opus's tab (it may get narrow, but stays visible).
+  $where = "main (fallback: $($_.Exception.Message))"
   hc label $w.address "herdr.space=$($mine.space)" "herdr.tab=$($mine.tab)" | Out-Null
 }
-"spawned $Name ($Tier) as $($w.address)"
+"spawned $Name ($Tier) as $($w.address) in $where"
