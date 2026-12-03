@@ -1,12 +1,14 @@
 # spawn.ps1 -Name code-auth -Tier agy-high [-Model openrouter/...:free]
-# spawn.ps1 -Name sh-tests -Tier shell -Command "npm test"
+# spawn.ps1 -Name sh-tests -Tier shell -Command "python -m pytest"
 # Opus keeps its own tab to itself. The name's prefix is the worker's category and decides its tab (any number of tabs):
 #   code-*                              -> "coders" tab, max 8 panes each; then "coders 2", "coders 3", ...
 #   test- / dbg- / web- / sh- / misc-*  -> "support" tab, no cap
-# Each pane is labelled "<name> · <tier>" (via the conductor-pane header mod; see setup.ps1).
+# Each pane is labelled "<name> - <tier>" by the conductor-pane header mod (see setup.ps1).
+# Runs on the PowerShell built into Windows (5.1) and on PowerShell 7.
 # Agent workers read .conductor/tasks/<Name>.md. spawn.ps1 -SelfTest checks the tiling math.
 param([string]$Name, [string]$Tier, [string]$Model, [string]$Command, [switch]$SelfTest)
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8  # herdr-app / hc print UTF-8
 $CoderCap = 8
 
 # Tiling: each new pane splits the biggest pane in its tab (never Opus's) along its longer side.
@@ -27,7 +29,7 @@ function Get-Rects($n, [double]$x, [double]$y, [double]$w, [double]$h) {
 function Get-Placement($root, $myPane, [double]$aspect) {
   $c = @(Get-Rects $root 0 0 $aspect 1 | Where-Object id -ne $myPane)
   if (-not $c) { return @{ pane = $myPane; dir = 'right' } }
-  $t = $c | Sort-Object { $_.w * $_.h } -Descending | Select-Object -First 1
+  $t = $c[0]; foreach ($x in $c) { if ($x.w * $x.h -gt $t.w * $t.h + 1e-9) { $t = $x } }  # first largest; ties keep tree order
   @{ pane = $t.id; dir = $(if ($t.w -ge $t.h) { 'right' } else { 'down' }) }
 }
 # Free = OpenRouter ':free' ids, or OpenCode's built-in (Zen) ids ending in '-free'. Never loosen this.
@@ -85,12 +87,12 @@ $argv = switch -regex ($Tier) {
   '^zen-mimo$' { OC 'opencode/mimo-v2.6-flash-free' }
   '^zen-hy$' { OC 'opencode/hy4-flash-free' }
   '^oc$' { OC $Model }
-  '^shell$' { if (-not $Command) { throw '-Tier shell needs -Command' }; 'pwsh', '-NoLogo', '-Command', $Command }  # pane closes when it ends
+  '^shell$' { if (-not $Command) { throw '-Tier shell needs -Command' }; 'powershell', '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Command)) }  # encoded: quotes survive; pane closes when it ends
   default { throw "Unknown tier '$Tier'. See routing.md." }
 }
 
 # Pick the tab before starting anything, so a full tab refuses cleanly.
-$ls = herdr-app ls | ConvertFrom-Json
+$ls = herdr-app ls | Out-String | ConvertFrom-Json
 $mine = $null; $mySpace = $null
 foreach ($s in $ls.spaces) { foreach ($t in $s.tabs) { foreach ($x in $t.terminals) { if ($x.terminal -eq $env:HC_TERMINAL_ID) { $mySpace = $s; $mine = [pscustomobject]@{ space = $s.id; tab = $t.id; pane = $x.pane; n = @($t.terminals).Count } } } } }
 if (-not $mine) { throw 'Could not find this terminal in herdr-app ls.' }
@@ -109,10 +111,10 @@ function Wait-Pane($id) { for ($i = 0; $i -lt 50 -and -not (Select-String -Path 
 # another tab the person's view flips there for that moment.
 function Set-Pane($target, $dir) {
   for ($i = 0; $i -lt 30 -and -not ((herdr-app ls | Out-String) -match "`"$($w.address)`""); $i++) { Start-Sleep -Milliseconds 100 }
-  $back = (herdr-app status | ConvertFrom-Json).focused_pane
+  $back = (herdr-app status | Out-String | ConvertFrom-Json).focused_pane
   herdr-app do pane.focus --pane $target | Out-Null
   for ($k = 0; $k -lt 30; $k++) {
-    $r = herdr-app do terminal.keep --terminal $w.address --place $dir | ConvertFrom-Json
+    $r = herdr-app do terminal.keep --terminal $w.address --place $dir | Out-String | ConvertFrom-Json
     if ($r.error -notmatch 'no running terminal') { break }
     Start-Sleep -Milliseconds 100
   }
@@ -123,8 +125,9 @@ function Set-Pane($target, $dir) {
 
 $where = $tabName
 try {
-  $tabs = (Get-Content $docsPath -Raw | ConvertFrom-Json).'herdr-app'.value.spaces.tabs
-  $b = (Get-Content (Join-Path $HOME '.config/herdr-app/window.json') -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json).bounds
+  $tabs = ([IO.File]::ReadAllText($docsPath) | ConvertFrom-Json).'herdr-app'.value.spaces.tabs
+  $wj = Join-Path $HOME '.config/herdr-app/window.json'
+  $b = if (Test-Path $wj) { ([IO.File]::ReadAllText($wj) | ConvertFrom-Json).bounds }
   $aspect = if ($b) { $b[2] / $b[3] } else { 16 / 9 }
   if (-not $catTabs[$tabName]) {
     # First worker of this category: an unknown tab id makes herdr create the tab without switching the view.

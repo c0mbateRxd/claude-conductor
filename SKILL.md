@@ -14,8 +14,8 @@ Run `echo "$HC_TERMINAL_ID"`. If it is empty, you're not inside the herdr app: t
 Spawn workers with the Bash tool, from the project root:
 
 ```bash
-pwsh -NoProfile -File ~/.claude/skills/conductor/spawn.ps1 -Name code-auth -Tier agy-high          # agent worker
-pwsh -NoProfile -File ~/.claude/skills/conductor/spawn.ps1 -Name sh-tests -Tier shell -Command "npm test"   # plain terminal
+powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/conductor/spawn.ps1" -Name code-auth -Tier agy-high          # agent worker
+powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/conductor/spawn.ps1" -Name sh-tests -Tier shell -Command "python -m pytest"   # plain terminal
 ```
 
 The rest is plain `hc` (run `hc --help` if needed). Don't load the `herdr` skill. That's for the old TUI, which you don't use.

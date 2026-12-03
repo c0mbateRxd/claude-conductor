@@ -1,21 +1,59 @@
-# setup.ps1 - one-time setup for the conductor skill. Safe to re-run.
-# Run from cmd:  pwsh -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%\.claude\skills\conductor\setup.ps1"
+# setup.ps1 - installs and sets up everything the conductor skill needs. Safe to re-run.
+# Runs on the PowerShell built into Windows (5.1). No Node.js, npm or PowerShell 7 needed. From cmd:
+#   powershell -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%\.claude\skills\conductor\setup.ps1"
 $ErrorActionPreference = 'Continue'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$Utf8 = New-Object Text.UTF8Encoding $false  # files are written without a BOM
 function Say($m, $c = 'Gray') { Write-Host $m -ForegroundColor $c }
 function Has($cmd) { [bool](Get-Command $cmd -ErrorAction SilentlyContinue) }
+function Read-Text($p) { [IO.File]::ReadAllText($p) }
+function Write-Text($p, $t) { [IO.File]::WriteAllText($p, $t, $Utf8) }
 
-Say "`n== 1/6 Checking tools" Cyan
-$need = [ordered]@{
-  'herdr-app' = 'powershell -c "irm https://releases.herdr.dev/app/install.ps1 | iex"'
-  'hc'        = '(comes with the herdr app installer above)'
-  'git'       = 'winget install --id Git.Git -e'
-  'claude'    = 'curl -fsSL https://claude.ai/install.cmd -o install.cmd && install.cmd && del install.cmd'
-  'agy'       = 'curl -fsSL https://antigravity.google/cli/install.cmd -o install.cmd && install.cmd && del install.cmd'
-  'opencode'  = 'npm install -g @opencode/cli   (needs Node: winget install --id OpenJS.NodeJS.LTS -e)'
+# Installers change PATH in the registry; reload it so later steps find the new tools.
+function Update-Path {
+  $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+  foreach ($d in "$HOME\.local\bin", "$env:LOCALAPPDATA\Programs\opencode") { if ((Test-Path $d) -and ($env:Path -split ';') -notcontains $d) { $env:Path += ";$d" } }
+}
+# Append to the user PATH, keeping its %VARIABLES% unexpanded.
+function Add-UserPath($dir) {
+  $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+  $raw = [string]$k.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+  if (($raw -split ';') -notcontains $dir) { $k.SetValue('Path', (@($raw.TrimEnd(';'), $dir) | Where-Object { $_ }) -join ';', 'ExpandString') }
+  $k.Close()
+  [Environment]::SetEnvironmentVariable('CONDUCTOR_SETUP', '1', 'User'); [Environment]::SetEnvironmentVariable('CONDUCTOR_SETUP', $null, 'User')  # tells Windows PATH changed
+}
+function Get-File($url, $out) { curl.exe -fsSL -o $out $url; $LASTEXITCODE -eq 0 }
+function Install-Cmd($url) { $f = Join-Path $env:TEMP 'conductor-install.cmd'; if (Get-File $url $f) { & $f; Remove-Item $f -ErrorAction SilentlyContinue } }
+# OpenCode's official standalone build (no Node/npm): unzip opencode.exe and put it on PATH.
+function Install-OpenCode {
+  $dir = Join-Path $env:LOCALAPPDATA 'Programs\opencode'; $zip = Join-Path $env:TEMP 'opencode.zip'
+  $builds = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { @('arm64') } else { @('x64', 'x64-baseline') }  # baseline: older CPUs
+  foreach ($b in $builds) {
+    if (-not (Get-File "https://opencode.ai/update/api/latest/cli/opencode/opencode-windows-$b.zip" $zip)) { continue }
+    if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($zip, $dir); Remove-Item $zip
+    if (& (Join-Path $dir 'opencode.exe') --version 2>$null) { Add-UserPath $dir; return }
+  }
+}
+
+Say "`n== 1/6 Tools (installs whatever is missing)" Cyan
+Update-Path
+$tools = [ordered]@{
+  'herdr-app' = { powershell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://releases.herdr.dev/app/install.ps1 | iex' }  # Herdr's official installer
+  'git'       = { if (Has 'winget') { winget install --id Git.Git -e --silent --accept-package-agreements --accept-source-agreements } else { Say '           winget missing: install Git from https://git-scm.com/download/win' Yellow } }
+  'claude'    = { Install-Cmd 'https://claude.ai/install.cmd' }
+  'agy'       = { Install-Cmd 'https://antigravity.google/cli/install.cmd' }
+  'opencode'  = { Install-OpenCode }
 }
 $missing = @()
-foreach ($k in $need.Keys) { if (Has $k) { Say "  ok       $k" Green } else { Say "  MISSING  $k  ->  $($need[$k])" Yellow; $missing += $k } }
-if ('claude' -in $missing -or 'hc' -in $missing) { Say "`nInstall the missing tools above, open a NEW terminal, then run setup again." Red; exit 1 }
+foreach ($t in $tools.Keys) {
+  if (Has $t) { Say "  ok       $t" Green; continue }
+  Say "  install  $t ..." Yellow
+  & $tools[$t]; Update-Path
+  if (Has $t) { Say "  ok       $t (installed)" Green } else { Say "  FAILED   $t" Red; $missing += $t }
+}
+if (-not (Has 'hc')) { $missing += 'hc' }
+if ($missing | Where-Object { $_ -in 'claude', 'herdr-app', 'hc' }) { Say "`nClaude Code and the Herdr app are required. Fix the errors above, open a NEW cmd window and run setup again." Red; exit 1 }
 
 Say "`n== 2/6 Claude Code plugins (ponytail, unslop, elephant-goldfish)" Cyan
 $plugins = @(
@@ -32,13 +70,16 @@ foreach ($p in $plugins) {
 }
 
 Say "`n== 3/6 Same plugins for agy (imported from Claude Code)" Cyan
-if (Has 'agy') { agy plugin import claude 2>&1 | Select-String '\[(ok|skip)\]' | ForEach-Object { Say "  $($_.Line.Trim())" Green } }
-else { Say "  skipped (agy not installed)" Yellow }
+if (Has 'agy') {
+  $out = agy plugin import claude 2>&1 | Out-String
+  $lines = @($out -split "`n" | Where-Object { $_ -match '\[(ok|skip)\]' })
+  if ($lines) { $lines | ForEach-Object { Say "  $($_.Trim())" Green } } else { Say "  not yet: log in to agy (run: agy), then run setup again" Yellow }
+} else { Say "  skipped (agy not installed)" Yellow }
 
 Say "`n== 4/6 OpenCode: ponytail plugin + unslop skill" Cyan
 if (Has 'opencode') {
   $cfg = Join-Path $HOME '.config/opencode/opencode.json'
-  if ((Test-Path $cfg) -and ((Get-Content $cfg -Raw) -match 'dietrichgebert/ponytail')) { Say "  ok       ponytail (already in opencode.json)" Green }
+  if ((Test-Path $cfg) -and ((Read-Text $cfg) -match 'dietrichgebert/ponytail')) { Say "  ok       ponytail (already in opencode.json)" Green }
   else { opencode plugin add '@dietrichgebert/ponytail' 2>&1 | Out-Null; Say "  added    ponytail" Green }
   # OpenCode reads ~/.config/opencode/skills; take unslop from Claude's plugin cache.
   $src = Get-ChildItem (Join-Path $HOME '.claude/plugins/cache/heydamir/unslop') -Directory -ErrorAction SilentlyContinue |
@@ -54,32 +95,33 @@ if (Has 'opencode') {
 Say "`n== 5/6 Claude settings: subagents never run on Opus" Cyan
 $sp = Join-Path $HOME '.claude/settings.json'
 $s = $null
-try { $s = if (Test-Path $sp) { Get-Content $sp -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable -ErrorAction Stop } else { @{} } } catch { }
-if ($null -eq $s) { $s = 'invalid' }
-if ($s -is [string]) {
+if (-not (Test-Path $sp)) { $s = [pscustomobject]@{} }
+else { try { $s = (Read-Text $sp) | ConvertFrom-Json -ErrorAction Stop } catch { } }
+if ($s -isnot [Management.Automation.PSCustomObject]) {
   # Never overwrite a settings file we couldn't parse.
   Say "  SKIPPED  $sp isn't valid JSON. Add this by hand inside it:" Yellow
   Say '           "env": { "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1" }' Yellow
 }
-elseif ($s.env -and $s.env.CLAUDE_CODE_SUBAGENT_MODEL -eq 'sonnet' -and $s.env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE -eq '1') { Say "  ok       already set" Green }
+elseif ($s.env.CLAUDE_CODE_SUBAGENT_MODEL -eq 'sonnet' -and $s.env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE -eq '1') { Say "  ok       already set" Green }
 else {
-  if (-not $s.env) { $s.env = @{} }
-  if (Test-Path $sp) { Copy-Item $sp "$sp.bak" -Force }
-  $s.env.CLAUDE_CODE_SUBAGENT_MODEL = 'sonnet'; $s.env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE = '1'
+  if ($s.env -isnot [Management.Automation.PSCustomObject]) { $s | Add-Member -Force env ([pscustomobject]@{}) }
+  $s.env | Add-Member -Force CLAUDE_CODE_SUBAGENT_MODEL 'sonnet'
+  $s.env | Add-Member -Force CLAUDE_CODE_SUBAGENT_MODEL_FORCE '1'
   New-Item -ItemType Directory -Force (Split-Path $sp) | Out-Null
-  $s | ConvertTo-Json -Depth 50 | Set-Content $sp -Encoding utf8
-  Say "  set      (backup: $sp.bak)" Green
+  $note = if (Test-Path $sp) { Copy-Item $sp "$sp.bak" -Force; " (backup: $sp.bak)" } else { '' }
+  Write-Text $sp ($s | ConvertTo-Json -Depth 50)
+  Say "  set$note" Green
 }
 
 Say "`n== 6/6 Herdr pane labels (each pane shows its worker name and tier)" Cyan
 $app = Join-Path $HOME '.config/herdr-app'
-$st = $null; try { $st = herdr-app status 2>$null | ConvertFrom-Json -ErrorAction Stop } catch { }
-if (-not $st.layout) { Say "  skipped  Herdr isn't open. Open the Herdr app and run setup again for pane labels." Yellow }
+$st = $null; try { $st = herdr-app status 2>$null | Out-String | ConvertFrom-Json -ErrorAction Stop } catch { }
+if (-not $st.layout) { Say "  not yet: open the Herdr app, then run setup again" Yellow }
 else {
   # Herdr's shipped mods/layouts are read-only: clone the pane header and the current layout, then point one at the other.
   $mod = Join-Path $app 'mods/conductor-pane/main.js'
-  if (-not (Test-Path $mod)) { herdr-app do mod.clone '{"name":"pane","as":"conductor-pane"}' | Out-Null }
-  $js = Get-Content $mod -Raw
+  if (-not (Test-Path $mod)) { herdr-app do mod.clone --name pane --as conductor-pane | Out-Null }
+  $js = Read-Text $mod
   if ($js -notmatch 'conductor\.tier') {
     $js = $js.Replace('import { panes, props, run, theme, home, layout } from "herdr";', 'import { panes, props, run, theme, home, layout, terminals } from "herdr";')
     $old = '    const name = ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";'
@@ -92,20 +134,21 @@ else {
       : ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";
 '@
     if (-not $js.Contains($old)) { Say "  FAILED   Herdr's pane header changed; labels not installed (workers still work)." Red }
-    else { Set-Content $mod $js.Replace($old, $new.TrimEnd()) -Encoding utf8; Say "  ok       pane header mod: conductor-pane" Green }
+    else { Write-Text $mod $js.Replace($old, $new.TrimEnd()); Say "  ok       pane header mod: conductor-pane" Green }
   } else { Say "  ok       pane header mod: conductor-pane (already)" Green }
   $lay = Join-Path $app 'layouts/conductor.json'
-  if (-not (Test-Path $lay)) { herdr-app do layout.clone (ConvertTo-Json -Compress @{ name = $st.layout; as = 'conductor' }) | Out-Null }
-  $lj = Get-Content $lay -Raw
+  if (-not (Test-Path $lay)) { herdr-app do layout.clone --name $st.layout --as conductor | Out-Null }
+  $lj = Read-Text $lay
   $lj2 = $lj -replace '"mod":\s*"pane"', '"mod": "conductor-pane"'
-  if ($lj2 -ne $lj) { Set-Content $lay $lj2 -Encoding utf8 }
+  if ($lj2 -ne $lj) { Write-Text $lay $lj2 }
   herdr-app do layout.switch --name conductor | Out-Null
   $orig = if ($st.layout -eq 'conductor') { 'main' } else { $st.layout }
   Say "  ok       layout 'conductor' active (undo anytime: herdr-app do layout.switch --name $orig)" Green
 }
 
 Say "`n== Self-test" Cyan
-pwsh -NoProfile -File (Join-Path $PSScriptRoot 'spawn.ps1') -SelfTest
+powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'spawn.ps1') -SelfTest
 
-Say "`nDone. Open the Herdr app, start Claude in your project folder and type:  /conductor build <something>" Cyan
-if ($missing) { Say "Still missing (optional workers): $($missing -join ', ')" Yellow }
+if ($missing) { Say "`nNot installed: $($missing -join ', '). Fix the errors above and run setup again." Yellow }
+Say "`nNext: log in once to claude and agy if you haven't, open the Herdr app, and run this setup again." Cyan
+Say "Then start claude in your project folder inside Herdr and type:  /conductor build <something>" Cyan

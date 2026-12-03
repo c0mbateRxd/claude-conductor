@@ -59,4 +59,4 @@ If one tier fails 2 different tasks in a session, stop picking it for that task 
 
 ## Observed results
 
-Kept in `observed.md` next to this file. It's git-ignored, so updates (`git pull`) never conflict. Read it with this file, prefer tiers that pass, and add a row after each review (create the file if missing).
+Kept in `observed.md` next to this file. It's git-ignored, so updates never overwrite it. Read it with this file, prefer tiers that pass, and add a row after each review (create the file if missing).

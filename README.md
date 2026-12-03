@@ -16,49 +16,39 @@ Claude (Opus) is the brain: it brainstorms with you, plans, splits the work into
 - **Token-lean.** Workers report in one line with `hc send`. Claude reads that plus the git diff, never worker transcripts. Waiting costs nothing.
 - **Less hallucination.** Small tasks with explicit file ownership and a Check command. Claude re-runs every check itself.
 
-## Setup (Windows, step by step in cmd)
+## Setup (Windows 10/11, in cmd)
 
-**1. Install the Herdr app** (this also installs herdr-core / `hc`):
+No Node.js, npm or PowerShell 7 needed: setup uses only what ships with Windows (cmd, `curl`, `tar`, Windows PowerShell).
+
+**1. Install everything.** Open **cmd** and paste this one line:
 ```bat
-powershell -c "irm https://releases.herdr.dev/app/install.ps1 | iex"
+curl -fsSL -o "%TEMP%\conductor.zip" https://github.com/c0mbateRxd/claude-conductor/archive/refs/heads/main.zip && tar -xf "%TEMP%\conductor.zip" -C "%TEMP%" && xcopy "%TEMP%\claude-conductor-main" "%USERPROFILE%\.claude\skills\conductor\" /e /i /y /q >nul && powershell -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%\.claude\skills\conductor\setup.ps1"
 ```
+It downloads conductor and runs `setup.ps1`, which installs whatever is missing, each with its official installer:
 
-**2. Install the tools** (skip any you already have):
-```bat
-winget install --id Git.Git -e
-winget install --id Microsoft.PowerShell -e
-winget install --id OpenJS.NodeJS.LTS -e
-curl -fsSL https://claude.ai/install.cmd -o install.cmd && install.cmd && del install.cmd
-curl -fsSL https://antigravity.google/cli/install.cmd -o install.cmd && install.cmd && del install.cmd
-npm install -g @opencode/cli
-```
-Close cmd and open a **new** one, so the PATH updates.
+| tool | how |
+|---|---|
+| Herdr app (+ `hc`) | Herdr's installer from releases.herdr.dev |
+| Git | `winget install Git.Git` |
+| Claude Code | claude.ai/install.cmd |
+| agy (Antigravity CLI) | antigravity.google/cli/install.cmd |
+| OpenCode | the official standalone `opencode.exe` from opencode.ai, put on your PATH (no npm) |
 
-**3. Log in to each agent once, then close it:**
-- `claude`: log in when asked (Claude Pro/Max plan), then type `/exit`.
+Then it sets everything up:
+- Installs the **ponytail**, **unslop** and **elephant-goldfish** plugins into Claude Code, imports them into agy, and adds ponytail and unslop to OpenCode.
+- Sets `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` (forced), so no subagent ever runs on Opus. It backs up `settings.json` first, and never touches it if it isn't valid JSON.
+- Installs the pane labels: a copy of Herdr's pane header (`conductor-pane`) inside a copy of your layout (`conductor`). Copies don't get Herdr's future layout updates. To undo: `herdr-app do layout.switch --name main`.
+
+**2. Log in once.** Open a **new** cmd window (so it sees the new tools), then:
+- `claude`: log in (Claude Pro/Max plan), then type `/exit`.
 - `agy`: sign in with Google in the browser that opens, then exit (`Ctrl+C`).
-- `opencode`: its built-in free models need no login. For extra free models, type `/connect`, choose **OpenRouter**, paste your free key from [openrouter.ai/keys](https://openrouter.ai/keys), then exit (or run `opencode auth login`). This part is optional.
+- `opencode`: nothing needed, since its built-in free models work without a login. Optional: type `/connect`, choose **OpenRouter** and paste a free key from [openrouter.ai/keys](https://openrouter.ai/keys) for more free models.
 
-**4. Open the Herdr app** (it's needed for the pane labels), then in any cmd window install conductor and run the setup with one copy-paste:
-```bat
-git clone https://github.com/c0mbateRxd/claude-conductor "%USERPROFILE%\.claude\skills\conductor" && pwsh -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%\.claude\skills\conductor\setup.ps1"
-```
-`setup.ps1` is safe to re-run. It:
-1. Checks every tool and prints the install command for anything missing.
-2. Installs the **ponytail**, **unslop** and **elephant-goldfish** plugins into Claude Code.
-3. Imports the same plugins into agy (`agy plugin import claude`).
-4. Adds ponytail to OpenCode and copies the unslop skill into `~/.config/opencode/skills`.
-5. Sets `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` (forced), so no subagent ever runs on Opus. It backs up `settings.json` first, and never touches it if it isn't valid JSON.
-6. Installs the pane labels: a copy of Herdr's pane header (`conductor-pane`) inside a copy of your layout (`conductor`). Herdr's own layouts are read-only, and copies don't receive Herdr's future layout updates. To undo: `herdr-app do layout.switch --name main`.
+**3. Open the Herdr app and run the step 1 line again.** This finishes the parts that needed a login or Herdr running (agy plugins, pane labels). It's safe to re-run anytime, and it's also how you **update** conductor later.
 
-**5. Use it.** Open the Herdr app, start `claude` in your project folder (on Opus), and type:
+**4. Use it.** In Herdr, start `claude` in your project folder (on Opus) and type:
 ```
 /conductor build <the thing>
-```
-
-**Update later:**
-```bat
-cd /d "%USERPROFILE%\.claude\skills\conductor" && git pull
 ```
 
 ## Free limits to know
@@ -83,7 +73,7 @@ cd /d "%USERPROFILE%\.claude\skills\conductor" && git pull
 | `routing.md` | which tier for which task, fallbacks, free limits |
 | `worker.md` | rules every worker reads first (report, then close yourself) |
 | `spawn.ps1` | starts a worker with `hc`, picks its tab, tiles and labels its pane (`-SelfTest` checks the math) |
-| `setup.ps1` | one-time setup, safe to re-run |
+| `setup.ps1` | installs and sets up everything (Windows PowerShell 5.1, no Node), safe to re-run |
 
 ## Known limits
 
