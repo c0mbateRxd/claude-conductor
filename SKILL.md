@@ -56,7 +56,7 @@ Worker rules and the report format come from `worker.md` automatically. You writ
 
 - Spawn every independent task in one Bash call, chained with `&&`.
 - **Where they appear** (each tab auto-tiles into a grid; each pane is labelled `<name> · <tier>`):
-  - Your tab: you, plus at most 3 `-Main` workers of any category. Use `-Main` for the critical path, the riskiest task, or what the user will want to watch.
+  - Your tab stays yours alone: no workers in it.
   - **coders** tabs: `code-*` workers, 8 per tab. When one is full, **coders 2**, **coders 3**... open automatically.
   - **support** tab: everything else, no cap.
   - Tabs appear on demand without switching the user's view, and disappear when their last worker closes.

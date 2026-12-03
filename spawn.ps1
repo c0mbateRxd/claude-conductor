@@ -1,14 +1,13 @@
-# spawn.ps1 -Name code-auth -Tier agy-high [-Main] [-Model openrouter/...:free]
+# spawn.ps1 -Name code-auth -Tier agy-high [-Model openrouter/...:free]
 # spawn.ps1 -Name sh-tests -Tier shell -Command "npm test"
-# The name's prefix is the worker's category and decides its tab (any number of tabs):
+# Opus keeps its own tab to itself. The name's prefix is the worker's category and decides its tab (any number of tabs):
 #   code-*                              -> "coders" tab, max 8 panes each; then "coders 2", "coders 3", ...
 #   test- / dbg- / web- / sh- / misc-*  -> "support" tab, no cap
-#   -Main                               -> Opus's own tab (max 3 workers), any category
 # Each pane is labelled "<name> · <tier>" (via the conductor-pane header mod; see setup.ps1).
 # Agent workers read .conductor/tasks/<Name>.md. spawn.ps1 -SelfTest checks the tiling math.
-param([string]$Name, [string]$Tier, [string]$Model, [string]$Command, [switch]$Main, [switch]$SelfTest)
+param([string]$Name, [string]$Tier, [string]$Model, [string]$Command, [switch]$SelfTest)
 $ErrorActionPreference = 'Stop'
-$MainCap = 4; $CoderCap = 8  # main counts Opus's own pane
+$CoderCap = 8
 
 # Tiling: each new pane splits the biggest pane in its tab (never Opus's) along its longer side.
 function Get-Rects($n, [double]$x, [double]$y, [double]$w, [double]$h) {
@@ -32,8 +31,7 @@ function Get-Placement($root, $myPane, [double]$aspect) {
   @{ pane = $t.id; dir = $(if ($t.w -ge $t.h) { 'right' } else { 'down' }) }
 }
 # Which tab gets the worker, given pane counts per tab name.
-function Select-Tab([string]$name, [bool]$main, $count) {
-  if ($main) { if ([int]$count['main'] -lt $MainCap) { return 'main' }; throw 'Main tab already holds 3 workers. Spawn without -Main, or close one first.' }
+function Select-Tab([string]$name, $count) {
   if ($name -notlike 'code-*') { return 'support' }
   for ($i = 1; ; $i++) { $t = if ($i -eq 1) { 'coders' } else { "coders $i" }; if ([int]$count[$t] -lt $CoderCap) { return $t } }
 }
@@ -46,17 +44,17 @@ if ($SelfTest) {
   $p = Get-Placement $one 'me' 1.6; if ("$($p.pane) $($p.dir)" -ne 'a down') { throw "one: $($p.pane) $($p.dir)" }
   $p = Get-Placement $tree 'me' 1.6; if ("$($p.pane) $($p.dir)" -ne 'a right') { throw "two: $($p.pane) $($p.dir)" }
   $p = Get-Placement $one '' 1.6; if ("$($p.pane) $($p.dir)" -ne 'me down') { throw "no-exclude: $($p.pane) $($p.dir)" }
-  if ((Select-Tab 'code-a' $false @{ main = 1; coders = 3 }) -ne 'coders') { throw 'code -> coders' }
-  if ((Select-Tab 'code-a' $false @{ main = 1; coders = 8 }) -ne 'coders 2') { throw 'coders full -> coders 2' }
-  if ((Select-Tab 'code-a' $false @{ main = 1; coders = 8; 'coders 2' = 8 }) -ne 'coders 3') { throw '-> coders 3' }
-  if ((Select-Tab 'code-a' $false @{ main = 1; coders = 5; 'coders 2' = 8 }) -ne 'coders') { throw 'reuse freed coders slot' }
-  if ((Select-Tab 'dbg-a' $false @{ main = 1; support = 40 }) -ne 'support') { throw 'support uncapped' }
-  if ((Select-Tab 'web-a' $true @{ main = 2 }) -ne 'main') { throw 'main' }
-  $threw = $false; try { Select-Tab 'x' $true @{ main = 4 } | Out-Null } catch { $threw = $true }; if (-not $threw) { throw 'main cap' }
+  if ((Select-Tab 'code-a' @{}) -ne 'coders') { throw 'first coder -> coders' }
+  if ((Select-Tab 'code-a' @{ coders = 3 }) -ne 'coders') { throw 'code -> coders' }
+  if ((Select-Tab 'code-a' @{ coders = 8 }) -ne 'coders 2') { throw 'coders full -> coders 2' }
+  if ((Select-Tab 'code-a' @{ coders = 8; 'coders 2' = 8 }) -ne 'coders 3') { throw '-> coders 3' }
+  if ((Select-Tab 'code-a' @{ coders = 5; 'coders 2' = 8 }) -ne 'coders') { throw 'reuse freed coders slot' }
+  if ((Select-Tab 'dbg-a' @{ support = 40 }) -ne 'support') { throw 'support uncapped' }
+  if ((Select-Tab 'web-a' @{ coders = 8 }) -ne 'support') { throw 'non-code never in coders' }
   'selftest ok'; return
 }
 
-if (-not $Name -or -not $Tier) { throw 'Usage: spawn.ps1 -Name code-auth -Tier agy-high [-Main] | -Name sh-x -Tier shell -Command "..."' }
+if (-not $Name -or -not $Tier) { throw 'Usage: spawn.ps1 -Name code-auth -Tier agy-high | -Name sh-x -Tier shell -Command "..."' }
 if (-not $env:HC_TERMINAL_ID) { throw 'Not inside herdr (HC_TERMINAL_ID unset).' }
 if ($Name -notmatch '^(code|test|dbg|web|sh|misc)-[a-z0-9_-]{1,26}$') { throw "Name must be <category>-<id>, category one of code test dbg web sh misc: $Name" }
 $cwd = (Get-Location).Path
@@ -89,9 +87,9 @@ $ls = herdr-app ls | ConvertFrom-Json
 $mine = $null; $mySpace = $null
 foreach ($s in $ls.spaces) { foreach ($t in $s.tabs) { foreach ($x in $t.terminals) { if ($x.terminal -eq $env:HC_TERMINAL_ID) { $mySpace = $s; $mine = [pscustomobject]@{ space = $s.id; tab = $t.id; pane = $x.pane; n = @($t.terminals).Count } } } } }
 if (-not $mine) { throw 'Could not find this terminal in herdr-app ls.' }
-$catTabs = @{}; $count = @{ main = $mine.n }
+$catTabs = @{}; $count = @{}
 foreach ($t in $mySpace.tabs) { if ($t.name -match '^(coders( \d+)?|support)$' -and $t.id -ne $mine.tab) { $catTabs[$t.name] = $t; $count[$t.name] = @($t.terminals).Count } }
-$tabName = Select-Tab $Name $Main.IsPresent $count
+$tabName = Select-Tab $Name $count
 
 # Start hidden (no herdr labels) so herdr doesn't auto-place it; then give it a pane where the tiler says.
 $w = hc run --bg --json --name $Name --cwd $cwd --label "conductor.tier=$Tier" '--' @argv | ConvertFrom-Json
@@ -121,10 +119,7 @@ try {
   $tabs = (Get-Content $docsPath -Raw | ConvertFrom-Json).'herdr-app'.value.spaces.tabs
   $b = (Get-Content (Join-Path $HOME '.config/herdr-app/window.json') -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json).bounds
   $aspect = if ($b) { $b[2] / $b[3] } else { 16 / 9 }
-  if ($tabName -eq 'main') {
-    $p = Get-Placement ($tabs | Where-Object id -eq $mine.tab).root $mine.pane $aspect
-    Set-Pane $p.pane $p.dir
-  } elseif (-not $catTabs[$tabName]) {
+  if (-not $catTabs[$tabName]) {
     # First worker of this category: an unknown tab id makes herdr create the tab without switching the view.
     $id = 'tb' + [guid]::NewGuid().ToString('N')
     hc label $w.address "herdr.space=$($mine.space)" "herdr.tab=$id" | Out-Null
@@ -135,8 +130,10 @@ try {
     Set-Pane $p.pane $p.dir
   }
 } catch {
-  # Fallback: let herdr place it in Opus's tab (it may get narrow, but stays visible).
-  $where = "main (fallback: $($_.Exception.Message))"
-  hc label $w.address "herdr.space=$($mine.space)" "herdr.tab=$($mine.tab)" | Out-Null
+  # Fallback: still the right tab, but herdr places the pane itself (may be uneven).
+  $where = "$tabName (untiled: $($_.Exception.Message))"
+  $id = if ($catTabs[$tabName]) { $catTabs[$tabName].id } else { 'tb' + [guid]::NewGuid().ToString('N') }
+  hc label $w.address "herdr.space=$($mine.space)" "herdr.tab=$id" | Out-Null
+  if (-not $catTabs[$tabName]) { Wait-Pane $w.address; herdr-app do tab.rename --id $id --name $tabName | Out-Null }
 }
 "spawned $Name ($Tier) as $($w.address) in $where"

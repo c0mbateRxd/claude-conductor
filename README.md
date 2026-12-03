@@ -5,7 +5,7 @@ Claude (Opus) is the brain: it brainstorms with you, plans, splits the work into
 - **Organised tabs, auto-tiled, labelled.** Tabs open as needed, and each one tiles into an even grid:
   | tab | holds | panes per tab |
   |---|---|---|
-  | main | Opus + its most important workers (`-Main`) | Opus + 3 |
+  | your tab | Opus only, full size | 1 |
   | **coders**, **coders 2**, **coders 3**... | `code-*` workers | 8 (then the next coders tab opens) |
   | **support** | `test-` `dbg-` `web-` `sh-` `misc-` workers | no cap |
 
@@ -69,7 +69,7 @@ cd /d "%USERPROFILE%\.claude\skills\conductor" && git pull
 ## Customize
 
 - **Models:** edit the tier table in `spawn.ps1` and the matching table in `routing.md`. Many free OpenRouter models can't call tools. Test one first: `opencode run -m openrouter/<id>:free --auto "create ok.txt"`.
-- **Caps:** `$MainCap` / `$CoderCap` at the top of `spawn.ps1`.
+- **Coder tab size:** `$CoderCap` at the top of `spawn.ps1`.
 - **Routing:** `routing.md`. Claude records which tiers pass or fail in a local, git-ignored `observed.md`.
 - **Worker rules:** `worker.md`.
 
@@ -85,7 +85,7 @@ cd /d "%USERPROFILE%\.claude\skills\conductor" && git pull
 
 ## Known limits
 
-- Built and tested on Windows 11. Tiling reads herdr-core's layout file (`%LOCALAPPDATA%\herdr-core\Default\docs.json`). If that's missing (other OSes, or a format change), workers still open, but herdr places them itself.
+- Built and tested on Windows 11. Tiling reads herdr-core's layout file (`%LOCALAPPDATA%\herdr-core\Default\docs.json`). If that's missing (other OSes, or a format change), workers still open in the right tab, but herdr places them itself.
 - herdr-app has one window, so the categories are tabs. Labels only appear in the `conductor` layout that setup installs. Placing a worker in a background tab flips the view there for about a second, then your focus comes back. A keystroke typed in that moment can land in the worker.
 - herdr can only split a pane in half, so tabs with 8 or 16 panes tile perfectly evenly, while other counts mix two pane sizes (for example 12 = 8 small + 4 large). Coder tabs stop at 8, so they're always even.
 - hc templates don't work on Windows (hc 0.1.21 runs them through `sh`), so workers start with plain `hc run`.
