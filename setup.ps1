@@ -118,7 +118,7 @@ else {
   Say "  set$note" Green
 }
 
-Say "`n== 6/7 Herdr pane labels (each pane shows its worker name and tier)" Cyan
+Say "`n== 6/7 Herdr: pane labels (worker name and tier) + conductor status bar" Cyan
 $app = Join-Path $HOME '.config/herdr-app'
 $st = $null; try { $st = herdr-app status 2>$null | Out-String | ConvertFrom-Json -ErrorAction Stop } catch { }
 if (-not $st.layout) { Say "  not yet: open the Herdr app, then run setup again" Yellow }
@@ -147,6 +147,10 @@ else {
   $lj2 = $lj -replace '"mod":\s*"pane"', '"mod": "conductor-pane"'
   if ($lj2 -ne $lj) { Write-Text $lay $lj2 }
   herdr-app do layout.switch --name conductor | Out-Null
+  # Status bar (workers per tab, agy quota, OpenRouter left). Copied after the switch so it docks into the conductor layout.
+  $sm = Join-Path $app 'mods/conductor-status'; New-Item -ItemType Directory -Force $sm | Out-Null
+  Copy-Item (Join-Path $PSScriptRoot 'herdr/conductor-status/*') $sm -Force
+  Say "  ok       status bar mod: conductor-status" Green
   $orig = if ($st.layout -eq 'conductor') { 'main' } else { $st.layout }
   Say "  ok       layout 'conductor' active (undo anytime: herdr-app do layout.switch --name $orig)" Green
 }
