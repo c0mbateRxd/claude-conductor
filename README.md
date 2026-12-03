@@ -36,6 +36,7 @@ It downloads conductor and runs `setup.ps1`, which installs whatever is missing,
 
 Then it sets everything up:
 - Installs the **ponytail**, **unslop** and **elephant-goldfish** plugins into Claude Code, imports them into agy, and adds ponytail and unslop to OpenCode.
+- Adds the free **Context7** docs MCP (`https://mcp.context7.com/mcp`) to agy and OpenCode, so workers look up current library APIs instead of guessing. Claude workers get it per launch (`worker-mcp.json`). It's never added to your own Claude/Opus, so it costs Opus no context.
 - Optionally saves your OpenRouter key for the free-limit check (press Enter to skip).
 - Sets `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` (forced), so no subagent ever runs on Opus. It backs up `settings.json` first, and never touches it if it isn't valid JSON.
 - Installs the pane labels: a copy of Herdr's pane header (`conductor-pane`) inside a copy of your layout (`conductor`). Copies don't get Herdr's future layout updates. To undo: `herdr-app do layout.switch --name main`.
@@ -76,6 +77,7 @@ You can also brainstorm with Opus first in the same chat and run `/conductor bui
 | `SKILL.md` | the orchestrator workflow Claude follows |
 | `routing.md` | which tier for which task, fallbacks, free limits |
 | `worker.md` | rules every worker reads first (report, then close yourself) |
+| `worker-mcp.json` | the Context7 MCP config passed to Claude workers only |
 | `spawn.ps1` | starts a worker with `hc`, picks its tab, tiles and labels its pane (`-SelfTest` checks the math) |
 | `setup.ps1` | installs and sets up everything (Windows PowerShell 5.1, no Node), safe to re-run |
 | `openrouter-check.ps1` | prints your OpenRouter free daily limit (50 or 1000) and how many requests are left today |

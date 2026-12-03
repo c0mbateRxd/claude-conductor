@@ -78,7 +78,7 @@ function OC($m) {
 }
 $argv = switch -regex ($Tier) {
   '^agy-(low|medium|high|xhigh)$' { 'agy', '--model', "gemini-4-hydrogen-$($Matches[1])", '--dangerously-skip-permissions', '-i', $msg }
-  '^claude-(sonnet|haiku)$' { 'claude', '--model', $Matches[1], '--dangerously-skip-permissions', $msg }
+  '^claude-(sonnet|haiku)$' { 'claude', '--mcp-config', (Join-Path $PSScriptRoot 'worker-mcp.json'), '--model', $Matches[1], '--dangerously-skip-permissions', $msg }  # Context7 for this worker only
   '^oc-ultra$' { OC 'openrouter/nvidia/nemotron-3-ultra-550b-a55b:free' }
   '^oc-fast$' { OC 'openrouter/nvidia/nemotron-3.5-lightning:free' }
   '^oc-light$' { OC 'openrouter/baidu/ernie-5.5-flash-preview:free' }
