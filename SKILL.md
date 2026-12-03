@@ -14,7 +14,8 @@ Run `echo "$HC_TERMINAL_ID"`. If it is empty, you're not inside the herdr app: t
 Spawn workers with the Bash tool, from the project root:
 
 ```bash
-pwsh -NoProfile -File ~/.claude/skills/conductor/spawn.ps1 -Name t1 -Tier agy-high
+pwsh -NoProfile -File ~/.claude/skills/conductor/spawn.ps1 -Name code-auth -Tier agy-high          # agent worker
+pwsh -NoProfile -File ~/.claude/skills/conductor/spawn.ps1 -Name sh-tests -Tier shell -Command "npm test"   # plain terminal
 ```
 
 The rest is plain `hc` (run `hc --help` if needed). Don't load the `herdr` skill. That's for the old TUI, which you don't use.
@@ -27,7 +28,7 @@ Clarify with the user until the goal and done-criteria are unambiguous. For big 
 
 - One concern per task, about 3 owned files or fewer. Small tasks keep workers from hallucinating.
 - Parallel tasks own disjoint files. A dependent task waits until its inputs are accepted.
-- Spawn as many workers as there are truly independent tasks: no cap, and no idle extras.
+- Spawn as many workers as there are truly independent tasks, and no idle extras. Capacity: 3 main + 8 coders + 8 support panes at once. When full, spawn.ps1 refuses. Wait for a report, since done workers close themselves.
 - A fix under ~10 lines: do it yourself. It costs less than a round trip.
 
 ## 3. Route
@@ -36,7 +37,12 @@ Once per session, read `routing.md` (next to this file) and run `agy usage`. Pic
 
 ## 4. Write the task: `.conductor/tasks/<name>.md`
 
-Use names like `t1`, `t2-api`. Worker rules and the report format come from `worker.md` automatically. You write only:
+Name = `<category>-<id>`. The category shows on the pane and picks its tab:
+
+- `code-`: writes code. Goes to the **coders** tab.
+- `test-`, `dbg-`, `web-` (research or crawling), `sh-` (plain terminal), `misc-`: go to the **support** tab.
+
+Worker rules and the report format come from `worker.md` automatically. You write only:
 
 ```
 # Goal         one or two sentences
@@ -49,16 +55,18 @@ Use names like `t1`, `t2-api`. Worker rules and the report format come from `wor
 ## 5. Spawn, then let reports come to you
 
 - Spawn every independent task in one Bash call, chained with `&&`.
-- **Where they appear:**
-  - Add `-Main` for at most 3 workers: the critical path, the riskiest, or the ones the user will want to watch. They tile next to you in your tab.
-  - Everything else goes to the background **workers** tab, auto-tiled into a grid.
-  - A 4th `-Main` is refused. Once a main worker is accepted and killed, its slot is free again.
+- **Where they appear** (at most 3 tabs, each auto-tiled into a grid):
+  - Your tab: you, plus at most 3 `-Main` workers of any category. Use `-Main` for the critical path, the riskiest task, or what the user will want to watch.
+  - **coders** tab: `code-*` workers, max 8.
+  - **support** tab: everything else, max 8. It also takes coders' overflow.
+  - Category tabs appear on demand without switching the user's view, and disappear when their last worker closes.
+- **Plain terminals** (`-Tier shell -Command "..."`) close when the command ends. Run `hc wait <name>` for the exit code, `hc read <name> --lines 60` for output, then `hc rm <name>`. Long-running servers stay until you `hc kill` them.
 - Then end your turn, or keep doing your own work. Workers report with `hc send`, which arrives as your next input: `<name>: STATUS done|blocked|failed - ...`. Waiting this way costs zero tokens.
 - To block mid-turn instead, run `hc wait --children any >/dev/null; hc ls`. Never `sleep` or poll.
 - hc notifies you itself when a worker is blocked, errors or exits. Then run `hc read <name> --lines 0`.
   - **Folder trust** prompt for this project folder: accept it (agy: `hc keys <name> enter`; claude: `hc keys <name> down enter`).
   - Anything else: show the user and ask.
-- **Stuck:** a worker with no file changes and no report after ~5 minutes on a small task (some free models hang). Check `hc read <name> --lines 20`, then kill it and re-spawn on the next fallback tier. Note the failure in routing.md's Observed table.
+- **Stuck:** a worker with no file changes and no report after ~5 minutes on a small task (some free models hang). Check `hc read <name> --lines 20`. If it shows `Rate limit` / `free-models-per-day`, re-spawn on agy and skip `oc-*` for the rest of the day. Otherwise kill it and re-spawn on the next fallback tier. Note the failure in routing.md's Observed table.
 
 ## 6. Review every report yourself
 
@@ -66,9 +74,9 @@ Use names like `t1`, `t2-api`. Worker rules and the report format come from `wor
 2. Run `git diff -- <its files>`.
 3. Run the Check yourself. Never accept on the worker's word.
 
-- Rework: `hc send <name> "<exact failure + expected>"`. The worker keeps its context. After 2 failed rounds, kill it and re-spawn on a stronger tier (routing.md).
-- Accepted: `hc kill <name>; hc rm <name>`.
-- End: kill and remove all your workers, then tell the user what shipped, what you verified, and the open risks.
+- Workers that report `done` **close themselves**. A `blocked` or `failed` worker stays open: `hc send <name> "<fix>"` or kill it.
+- Rework after a `done` that fails your review: write `.conductor/tasks/<name>-r2.md` with the exact failure and expected behavior, then spawn `<name>-r2` (same tier, or stronger after 2 failed rounds; see routing.md).
+- End: kill any worker still open, run `hc rm` on finished ones you no longer need, then tell the user what shipped, what you verified, and the open risks.
 
 ## Hard rules
 

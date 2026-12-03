@@ -14,6 +14,8 @@
 
 Higher tier = more intensity. Rate limit or 429 = re-route, don't retry the same model.
 
+**OpenRouter free has a hard cap of about 50 requests per day per account** ("free-models-per-day"). That's shared by all `oc-*` workers, and one small task takes several requests. Treat `oc-*` as a small daily extra. Free work goes mostly to **agy**. When OpenRouter says `free-models-per-day`, stop using `oc-*` for the rest of the day.
+
 ## Task to tier (first choice, then fallbacks in order)
 
 | task | first | fallback |
@@ -30,7 +32,7 @@ Higher tier = more intensity. Rate limit or 429 = re-route, don't retry the same
 
 ## Load balancing (no worker cap)
 
-- Many parallel workers: put the hardest tasks on agy and spread the rest across *different* `oc-*` tiers, because limits are per model.
+- Many parallel workers: most go to agy, at a tier matching the difficulty. Use `oc-*` for a few small, independent tasks while the daily cap lasts.
 - agy 5-hour quota under 25%: move small, mechanical and research work to `oc-*`. Under 5%: agy only for hard tasks.
 - A worker failed from a limit or rate error (not a code error): re-route it, and don't count it as a rework round.
 
@@ -40,5 +42,6 @@ Higher tier = more intensity. Rate limit or 429 = re-route, don't retry the same
 |---|---|---|---|
 | agy-low | create file (smoke test) | 3 | 0 |
 | oc-ultra | create file (smoke test) | 2 | 0 |
+| oc-fast | create file (hit the daily free cap) | 0 | 1 |
 | oc-fast, oc-light, oc-vision | create file via `opencode run` probe | 1 | 0 |
 | gemma-4-31b / gemma-4-26b (removed) | create file | 0 | 2 |
