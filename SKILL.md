@@ -9,7 +9,7 @@ You are the brain: brainstorm, plan, route, review, decide. Workers type code. K
 
 ## 0. Guard
 
-Run `echo "$HC_TERMINAL_ID"`. If it is empty, you're not inside the herdr app: tell the user and stop. Your address (for example `t1`) is what workers report to.
+Run `echo "$HC_TERMINAL_ID"`. If it is empty, you're not inside the herdr app: tell the user and stop. Your address (for example `t1`) is what workers report to. Then run `hc label $HC_TERMINAL_ID conductor.role=orchestrator`, so your pane is labelled "opus · orchestrator".
 
 Spawn workers with the Bash tool, from the project root:
 
@@ -28,12 +28,12 @@ Clarify with the user until the goal and done-criteria are unambiguous. For big 
 
 - One concern per task, about 3 owned files or fewer. Small tasks keep workers from hallucinating.
 - Parallel tasks own disjoint files. A dependent task waits until its inputs are accepted.
-- Spawn as many workers as there are truly independent tasks, and no idle extras. Capacity: 3 main + 8 coders + 8 support panes at once. When full, spawn.ps1 refuses. Wait for a report, since done workers close themselves.
+- Spawn as many workers as there are truly independent tasks, and no idle extras. There's no overall cap: new tabs open as needed.
 - A fix under ~10 lines: do it yourself. It costs less than a round trip.
 
 ## 3. Route
 
-Once per session, read `routing.md` (next to this file) and run `agy usage`. Pick a tier per task.
+Once per session, read `routing.md` and `observed.md` (next to this file; the latter may not exist yet) and run `agy usage`. Pick a tier per task.
 
 ## 4. Write the task: `.conductor/tasks/<name>.md`
 
@@ -55,18 +55,18 @@ Worker rules and the report format come from `worker.md` automatically. You writ
 ## 5. Spawn, then let reports come to you
 
 - Spawn every independent task in one Bash call, chained with `&&`.
-- **Where they appear** (at most 3 tabs, each auto-tiled into a grid):
+- **Where they appear** (each tab auto-tiles into a grid; each pane is labelled `<name> · <tier>`):
   - Your tab: you, plus at most 3 `-Main` workers of any category. Use `-Main` for the critical path, the riskiest task, or what the user will want to watch.
-  - **coders** tab: `code-*` workers, max 8.
-  - **support** tab: everything else, max 8. It also takes coders' overflow.
-  - Category tabs appear on demand without switching the user's view, and disappear when their last worker closes.
+  - **coders** tabs: `code-*` workers, 8 per tab. When one is full, **coders 2**, **coders 3**... open automatically.
+  - **support** tab: everything else, no cap.
+  - Tabs appear on demand without switching the user's view, and disappear when their last worker closes.
 - **Plain terminals** (`-Tier shell -Command "..."`) close when the command ends. Run `hc wait <name>` for the exit code, `hc read <name> --lines 60` for output, then `hc rm <name>`. Long-running servers stay until you `hc kill` them.
 - Then end your turn, or keep doing your own work. Workers report with `hc send`, which arrives as your next input: `<name>: STATUS done|blocked|failed - ...`. Waiting this way costs zero tokens.
 - To block mid-turn instead, run `hc wait --children any >/dev/null; hc ls`. Never `sleep` or poll.
 - hc notifies you itself when a worker is blocked, errors or exits. Then run `hc read <name> --lines 0`.
   - **Folder trust** prompt for this project folder: accept it (agy: `hc keys <name> enter`; claude: `hc keys <name> down enter`).
   - Anything else: show the user and ask.
-- **Stuck:** a worker with no file changes and no report after ~5 minutes on a small task (some free models hang). Check `hc read <name> --lines 20`. If it shows `Rate limit` / `free-models-per-day`, re-spawn on agy and skip `oc-*` for the rest of the day. Otherwise kill it and re-spawn on the next fallback tier. Note the failure in routing.md's Observed table.
+- **Stuck:** a worker with no file changes and no report after ~5 minutes on a small task (some free models hang). Check `hc read <name> --lines 20`. If it shows `Rate limit` / `free-models-per-day`, re-spawn on agy and skip `oc-*` for the rest of the day. Otherwise kill it and re-spawn on the next fallback tier. Note the failure in `observed.md`.
 
 ## 6. Review every report yourself
 

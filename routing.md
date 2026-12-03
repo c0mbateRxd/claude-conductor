@@ -36,12 +36,6 @@ Higher tier = more intensity. Rate limit or 429 = re-route, don't retry the same
 - agy 5-hour quota under 25%: move small, mechanical and research work to `oc-*`. Under 5%: agy only for hard tasks.
 - A worker failed from a limit or rate error (not a code error): re-route it, and don't count it as a rework round.
 
-## Observed (update after reviews; prefer what passes)
+## Observed results
 
-| tier | task type | pass | fail |
-|---|---|---|---|
-| agy-low | create file (smoke test) | 3 | 0 |
-| oc-ultra | create file (smoke test) | 2 | 0 |
-| oc-fast | create file (hit the daily free cap) | 0 | 1 |
-| oc-fast, oc-light, oc-vision | create file via `opencode run` probe | 1 | 0 |
-| gemma-4-31b / gemma-4-26b (removed) | create file | 0 | 2 |
+Kept in `observed.md` next to this file. It's git-ignored, so updates (`git pull`) never conflict. Read it with this file, prefer tiers that pass, and add a row after each review (create the file if missing).

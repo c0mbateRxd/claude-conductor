@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Continue'
 function Say($m, $c = 'Gray') { Write-Host $m -ForegroundColor $c }
 function Has($cmd) { [bool](Get-Command $cmd -ErrorAction SilentlyContinue) }
 
-Say "`n== 1/5 Checking tools" Cyan
+Say "`n== 1/6 Checking tools" Cyan
 $need = [ordered]@{
   'herdr-app' = 'powershell -c "irm https://releases.herdr.dev/app/install.ps1 | iex"'
   'hc'        = '(comes with the herdr app installer above)'
@@ -17,7 +17,7 @@ $missing = @()
 foreach ($k in $need.Keys) { if (Has $k) { Say "  ok       $k" Green } else { Say "  MISSING  $k  ->  $($need[$k])" Yellow; $missing += $k } }
 if ('claude' -in $missing -or 'hc' -in $missing) { Say "`nInstall the missing tools above, open a NEW terminal, then run setup again." Red; exit 1 }
 
-Say "`n== 2/5 Claude Code plugins (ponytail, unslop, elephant-goldfish)" Cyan
+Say "`n== 2/6 Claude Code plugins (ponytail, unslop, elephant-goldfish)" Cyan
 $plugins = @(
   @{ repo = 'DietrichGebert/ponytail'; id = 'ponytail@ponytail' },
   @{ repo = 'heydamir/unslop'; id = 'unslop@heydamir' },
@@ -31,11 +31,11 @@ foreach ($p in $plugins) {
   if ($LASTEXITCODE -eq 0) { Say "  added    $($p.id)" Green } else { Say "  FAILED   $($p.id): $($out.Trim())" Red }
 }
 
-Say "`n== 3/5 Same plugins for agy (imported from Claude Code)" Cyan
+Say "`n== 3/6 Same plugins for agy (imported from Claude Code)" Cyan
 if (Has 'agy') { agy plugin import claude 2>&1 | Select-String '\[(ok|skip)\]' | ForEach-Object { Say "  $($_.Line.Trim())" Green } }
 else { Say "  skipped (agy not installed)" Yellow }
 
-Say "`n== 4/5 OpenCode: ponytail plugin + unslop skill" Cyan
+Say "`n== 4/6 OpenCode: ponytail plugin + unslop skill" Cyan
 if (Has 'opencode') {
   $cfg = Join-Path $HOME '.config/opencode/opencode.json'
   if ((Test-Path $cfg) -and ((Get-Content $cfg -Raw) -match 'dietrichgebert/ponytail')) { Say "  ok       ponytail (already in opencode.json)" Green }
@@ -51,17 +51,57 @@ if (Has 'opencode') {
   } else { Say "  skipped  unslop (not found in Claude's plugin cache)" Yellow }
 } else { Say "  skipped (opencode not installed)" Yellow }
 
-Say "`n== 5/5 Claude settings: subagents never run on Opus" Cyan
+Say "`n== 5/6 Claude settings: subagents never run on Opus" Cyan
 $sp = Join-Path $HOME '.claude/settings.json'
-$s = if (Test-Path $sp) { Get-Content $sp -Raw | ConvertFrom-Json -AsHashtable } else { @{} }
-if (-not $s.env) { $s.env = @{} }
-if ($s.env.CLAUDE_CODE_SUBAGENT_MODEL -eq 'sonnet' -and $s.env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE -eq '1') { Say "  ok       already set" Green }
+$s = $null
+try { $s = if (Test-Path $sp) { Get-Content $sp -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable -ErrorAction Stop } else { @{} } } catch { }
+if ($null -eq $s) { $s = 'invalid' }
+if ($s -is [string]) {
+  # Never overwrite a settings file we couldn't parse.
+  Say "  SKIPPED  $sp isn't valid JSON. Add this by hand inside it:" Yellow
+  Say '           "env": { "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1" }' Yellow
+}
+elseif ($s.env -and $s.env.CLAUDE_CODE_SUBAGENT_MODEL -eq 'sonnet' -and $s.env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE -eq '1') { Say "  ok       already set" Green }
 else {
+  if (-not $s.env) { $s.env = @{} }
   if (Test-Path $sp) { Copy-Item $sp "$sp.bak" -Force }
   $s.env.CLAUDE_CODE_SUBAGENT_MODEL = 'sonnet'; $s.env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE = '1'
   New-Item -ItemType Directory -Force (Split-Path $sp) | Out-Null
   $s | ConvertTo-Json -Depth 50 | Set-Content $sp -Encoding utf8
   Say "  set      (backup: $sp.bak)" Green
+}
+
+Say "`n== 6/6 Herdr pane labels (each pane shows its worker name and tier)" Cyan
+$app = Join-Path $HOME '.config/herdr-app'
+$st = $null; try { $st = herdr-app status 2>$null | ConvertFrom-Json -ErrorAction Stop } catch { }
+if (-not $st.layout) { Say "  skipped  Herdr isn't open. Open the Herdr app and run setup again for pane labels." Yellow }
+else {
+  # Herdr's shipped mods/layouts are read-only: clone the pane header and the current layout, then point one at the other.
+  $mod = Join-Path $app 'mods/conductor-pane/main.js'
+  if (-not (Test-Path $mod)) { herdr-app do mod.clone '{"name":"pane","as":"conductor-pane"}' | Out-Null }
+  $js = Get-Content $mod -Raw
+  if ($js -notmatch 'conductor\.tier') {
+    $js = $js.Replace('import { panes, props, run, theme, home, layout } from "herdr";', 'import { panes, props, run, theme, home, layout, terminals } from "herdr";')
+    $old = '    const name = ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";'
+    $new = @'
+    // conductor: label workers "<name> · <tier>" and the orchestrator "opus · orchestrator".
+    const term = p.terminal ? terminals().find((x) => x.address === p.terminal) : null;
+    const lab = term?.labels || {};
+    const name = lab["conductor.role"] === "orchestrator" ? "opus · orchestrator"
+      : lab["conductor.tier"] ? `${term.name || p.terminal} · ${lab["conductor.tier"]}`
+      : ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";
+'@
+    if (-not $js.Contains($old)) { Say "  FAILED   Herdr's pane header changed; labels not installed (workers still work)." Red }
+    else { Set-Content $mod $js.Replace($old, $new.TrimEnd()) -Encoding utf8; Say "  ok       pane header mod: conductor-pane" Green }
+  } else { Say "  ok       pane header mod: conductor-pane (already)" Green }
+  $lay = Join-Path $app 'layouts/conductor.json'
+  if (-not (Test-Path $lay)) { herdr-app do layout.clone (ConvertTo-Json -Compress @{ name = $st.layout; as = 'conductor' }) | Out-Null }
+  $lj = Get-Content $lay -Raw
+  $lj2 = $lj -replace '"mod":\s*"pane"', '"mod": "conductor-pane"'
+  if ($lj2 -ne $lj) { Set-Content $lay $lj2 -Encoding utf8 }
+  herdr-app do layout.switch --name conductor | Out-Null
+  $orig = if ($st.layout -eq 'conductor') { 'main' } else { $st.layout }
+  Say "  ok       layout 'conductor' active (undo anytime: herdr-app do layout.switch --name $orig)" Green
 }
 
 Say "`n== Self-test" Cyan

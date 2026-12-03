@@ -7,5 +7,5 @@
 - If you need to say more than 3 lines, first write `.conductor/results/<your name>.md`.
 - When you are done or stuck, report in ONE shell command:
   `hc send <orchestrator> "<your name>: STATUS done|blocked|failed - <max 3 lines: files changed, check result, open issue; results file path if any>"`
-- **After a `done` report, close yourself** with the shell command `hc kill $env:HC_TERMINAL_ID` (PowerShell) or `hc kill $HC_TERMINAL_ID` (bash). Your pane closes, and the orchestrator reviews your files.
+- **After a `done` report, close yourself** with the shell command `hc kill <your name>`. It works in any shell. Your pane closes, and the orchestrator reviews your files.
 - After a `blocked` or `failed` report, stay open and wait. The orchestrator may send instructions.

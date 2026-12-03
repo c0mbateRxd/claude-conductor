@@ -2,14 +2,14 @@
 
 Claude (Opus) is the brain: it brainstorms with you, plans, splits the work into small tasks, and reviews every result. Free agents do the typing: **agy** (Antigravity CLI, Gemini), **OpenCode** with free OpenRouter models, and Claude Sonnet/Haiku only when really needed. Every worker gets its own pane in the [Herdr app](https://herdr.dev).
 
-- **Organised tabs, auto-tiled.** At most 3 tabs, each tiled into an even grid:
-  | tab | holds | max |
+- **Organised tabs, auto-tiled, labelled.** Tabs open as needed, and each one tiles into an even grid:
+  | tab | holds | panes per tab |
   |---|---|---|
   | main | Opus + its most important workers (`-Main`) | Opus + 3 |
-  | **coders** | `code-*` workers | 8 |
-  | **support** | `test-` `dbg-` `web-` `sh-` `misc-` workers, plus coders' overflow | 8 |
+  | **coders**, **coders 2**, **coders 3**... | `code-*` workers | 8 (then the next coders tab opens) |
+  | **support** | `test-` `dbg-` `web-` `sh-` `misc-` workers | no cap |
 
-  Each pane shows its worker's name (for example `code-auth`, `dbg-login`, `web-docs`). Category tabs appear when first needed and disappear when empty.
+  Every pane header shows the worker and its tier, for example `code-auth · agy-high`. Opus's pane reads `opus · orchestrator`. Tabs appear without switching your view and disappear when empty.
 - **Workers close themselves** once they report `done`. Blocked or failed workers stay open for Opus to handle. Plain terminals (`-Tier shell`) close when their command ends.
 - **$0 by design.** `spawn.ps1` has a fixed tier table that acts as an allow-list. Paid OpenRouter models and Opus/Fable workers are refused.
 - **Token-lean.** Workers report in one line with `hc send`. Claude reads that plus the git diff, never worker transcripts. Waiting costs nothing.
@@ -38,7 +38,7 @@ Close cmd and open a **new** one, so the PATH updates.
 - `agy`: sign in with Google in the browser that opens, then exit (`Ctrl+C`).
 - `opencode`: type `/connect`, choose **OpenRouter**, paste your free key from [openrouter.ai/keys](https://openrouter.ai/keys), then exit. (Or run `opencode auth login`.)
 
-**4. Install conductor and run the setup** (one copy-paste):
+**4. Open the Herdr app** (it's needed for the pane labels), then in any cmd window install conductor and run the setup with one copy-paste:
 ```bat
 git clone https://github.com/c0mbateRxd/claude-conductor "%USERPROFILE%\.claude\skills\conductor" && pwsh -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%\.claude\skills\conductor\setup.ps1"
 ```
@@ -47,7 +47,8 @@ git clone https://github.com/c0mbateRxd/claude-conductor "%USERPROFILE%\.claude\
 2. Installs the **ponytail**, **unslop** and **elephant-goldfish** plugins into Claude Code.
 3. Imports the same plugins into agy (`agy plugin import claude`).
 4. Adds ponytail to OpenCode and copies the unslop skill into `~/.config/opencode/skills`.
-5. Sets `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` (forced), so no subagent ever runs on Opus. It backs up `settings.json` first.
+5. Sets `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` (forced), so no subagent ever runs on Opus. It backs up `settings.json` first, and never touches it if it isn't valid JSON.
+6. Installs the pane labels: a copy of Herdr's pane header (`conductor-pane`) inside a copy of your layout (`conductor`). Herdr's own layouts are read-only, and copies don't receive Herdr's future layout updates. To undo: `herdr-app do layout.switch --name main`.
 
 **5. Use it.** Open the Herdr app, start `claude` in your project folder (on Opus), and type:
 ```
@@ -68,8 +69,8 @@ cd /d "%USERPROFILE%\.claude\skills\conductor" && git pull
 ## Customize
 
 - **Models:** edit the tier table in `spawn.ps1` and the matching table in `routing.md`. Many free OpenRouter models can't call tools. Test one first: `opencode run -m openrouter/<id>:free --auto "create ok.txt"`.
-- **Caps:** `$Caps` at the top of `spawn.ps1`.
-- **Routing:** `routing.md`. Claude updates its "Observed" table as workers pass or fail.
+- **Caps:** `$MainCap` / `$CoderCap` at the top of `spawn.ps1`.
+- **Routing:** `routing.md`. Claude records which tiers pass or fail in a local, git-ignored `observed.md`.
 - **Worker rules:** `worker.md`.
 
 ## Files
@@ -79,13 +80,13 @@ cd /d "%USERPROFILE%\.claude\skills\conductor" && git pull
 | `SKILL.md` | the orchestrator workflow Claude follows |
 | `routing.md` | which tier for which task, fallbacks, free limits |
 | `worker.md` | rules every worker reads first (report, then close yourself) |
-| `spawn.ps1` | starts a worker with `hc`, picks its tab, tiles its pane (`-SelfTest` checks the math) |
+| `spawn.ps1` | starts a worker with `hc`, picks its tab, tiles and labels its pane (`-SelfTest` checks the math) |
 | `setup.ps1` | one-time setup, safe to re-run |
 
 ## Known limits
 
 - Built and tested on Windows 11. Tiling reads herdr-core's layout file (`%LOCALAPPDATA%\herdr-core\Default\docs.json`). If that's missing (other OSes, or a format change), workers still open, but herdr places them itself.
-- herdr-app has one window, so the categories are tabs. Placing a worker in a background tab flips the view there for about a second, then your focus comes back. A keystroke typed in that moment can land in the worker.
+- herdr-app has one window, so the categories are tabs. Labels only appear in the `conductor` layout that setup installs. Placing a worker in a background tab flips the view there for about a second, then your focus comes back. A keystroke typed in that moment can land in the worker.
 - hc templates don't work on Windows (hc 0.1.21 runs them through `sh`), so workers start with plain `hc run`.
 - OpenCode workers report no status to hc. Their `hc send` report is the "done" signal.
 - The first time agy or Claude runs in a new folder, it asks "trust this folder?". The orchestrator accepts it for the project folder only.
