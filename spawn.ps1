@@ -186,7 +186,7 @@ if ($newWt -and $Tier -match '^(agy|claude)-') {
   $leaf = '\.conductor[\\/]wt[\\/]' + [regex]::Escape($base)
   for ($i = 0; $i -lt 60; $i++) {
     $g = hc get $w.address --json | Out-String | ConvertFrom-Json
-    if ($g.state -ne 'live') { break }
+    if ($g.state -ne 'live' -or ($g.status -and $g.status -ne 'blocked')) { break }  # already trusted: it went straight to work
     if ($g.status -eq 'blocked') {
       $scr = (hc read $w.address --lines 0 | Out-String) -replace '\s', ''
       if ($scr -match 'trust' -and $scr -match $leaf) { if ($Tier -like 'agy-*') { hc keys $w.address enter | Out-Null } else { hc keys $w.address down enter | Out-Null } }

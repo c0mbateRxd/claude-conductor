@@ -27,7 +27,7 @@ If this chat already settled the idea (the user brainstormed with you, then ran 
 ## Resume (`/conductor resume`, or a new session finds `.conductor/plan.md` mid-job)
 
 1. Read `.conductor/plan.md` and its Status table.
-2. Compare with reality: `hc ls` (live workers), `git worktree list` (worker copies), `.conductor/results/` (reports written to file).
+2. Compare with reality: `hc ls` (live workers), `git worktree list` (worker copies), and results files (`.conductor/wt/<task>/.conductor/results/`, or `.conductor/results/` for workers without a worktree).
 3. For each task not `merged` or `dropped`:
    - its worker is live: wait for its report;
    - its worker is gone but its worktree has changes: review them (section 6);

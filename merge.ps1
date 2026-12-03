@@ -16,10 +16,13 @@ try { Remove-Links } catch { "Could not remove dependency links in ${wt}: $($_.E
 
 if (-not $Drop) {
   git -C $wt add -A
+  $id = @(); if (-not (git config user.name)) { $id = '-c', 'user.name=conductor', '-c', 'user.email=conductor@localhost' }
   if (git -C $wt status --porcelain) {
-    $id = @(); if (-not (git config user.name)) { $id = '-c', 'user.name=conductor', '-c', 'user.email=conductor@localhost' }
     git -C $wt @id commit -q -m "$base (conductor worker)"
     if ($LASTEXITCODE -ne 0) { "Commit failed in $wt"; exit 1 }
+  }
+  # Decide on commits, not the working tree: a worker may have committed on its own.
+  if ([int](git -C $top rev-list --count "HEAD..$branch") -gt 0) {
     git -C $top @id merge --no-ff -q -m "Merge $base" $branch 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) {
       git -C $top merge --abort 2>&1 | Out-Null
