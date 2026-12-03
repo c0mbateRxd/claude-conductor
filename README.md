@@ -1,15 +1,39 @@
-# conductor: a Claude Code skill for herdr
+<p align="center"><img src="assets/banner.svg" alt="conductor: Opus plans, free AI workers build" width="100%"></p>
+
+<p align="center">
+  <img alt="Platform: Windows 10/11" src="https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D4">
+  <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-green">
+  <img alt="Cost: free models" src="https://img.shields.io/badge/Cost-free%20models-brightgreen">
+  <img alt="Claude Code skill" src="https://img.shields.io/badge/Claude%20Code-skill-d97757">
+</p>
 
 Claude (Opus) is the brain: it brainstorms with you, plans, splits the work into small tasks, and reviews every result. Free agents do the typing: **agy** (Antigravity CLI, Gemini), **OpenCode** with its built-in free models and free OpenRouter models, and Claude Sonnet/Haiku only when really needed. Every worker gets its own pane in the [Herdr app](https://herdr.dev).
 
-- **Organised tabs, auto-tiled, labelled.** Tabs open as needed, and each one tiles into an even grid:
-  | tab | holds | panes per tab |
-  |---|---|---|
-  | your tab | Opus only, full size | 1 |
-  | **coders**, **coders 2**, **coders 3**... | `code-*` workers | 8 (then the next coders tab opens) |
-  | **support** | `test-` `dbg-` `web-` `sh-` `misc-` workers | no cap |
+## How it works
 
-  Every pane header shows the worker and its tier, for example `code-auth · agy-high`. Opus's pane reads `opus · orchestrator`. Tabs appear without switching your view and disappear when empty.
+![How conductor works](assets/architecture.svg)
+
+- Opus plans each job, splits it into small tasks and reviews every result.
+- Workers get a tier from a fixed cost table: agy, OpenCode's free models, or free OpenRouter models. Paid models are refused.
+- Each worker edits its own git worktree, so copies never overwrite each other. Opus merges the good ones.
+- Workers report back in one line. Opus reads that plus the git diff, never the transcript.
+- A task that keeps failing moves to a stronger engine, with Claude Sonnet as the last resort.
+
+## What you see
+
+![Herdr with conductor running](assets/tabs.svg)
+
+Tabs open as needed, and each one tiles into an even grid:
+
+| tab | holds | panes per tab |
+|---|---|---|
+| your tab | Opus only, full size | 1 |
+| **coders**, **coders 2**, **coders 3**... | `code-*` workers | 8 (then the next coders tab opens) |
+| **support** | `test-` `dbg-` `web-` `sh-` `misc-` workers | no cap |
+
+## Features
+
+- **Organised tabs, auto-tiled, labelled.** Every pane header shows the worker and its tier, for example `code-auth · agy-high`. Opus's pane reads `opus · orchestrator`. Tabs appear without switching your view and disappear when empty.
 - **Workers can't overwrite each other.** In a git repo each worker edits its own copy (a git worktree in `.conductor/wt/<task>`). Opus reviews each copy and merges it with `merge.ps1`. Conflicts are refused cleanly and your branch stays untouched. Installed dependencies (`node_modules`, `.venv`) are shared into each copy, so tests still run.
 - **Workers close themselves** once they report `done`. Blocked or failed workers stay open for Opus to handle. Plain terminals (`-Tier shell`) close when their command ends.
 - **Load shared between agy and OpenCode.** Very complex code always goes to agy at max effort. Every other task type has a pair of free engines (normal code: agy / OpenCode DeepSeek; easy code and debugging: OpenCode / agy; crawling: OpenCode / agy...), and Opus picks whichever has fewer workers running. If a task keeps failing, it moves to the other engine one level stronger, then to Claude Sonnet as the last resort. Details in `routing.md`.
@@ -63,6 +87,20 @@ Choose the path by the size of the job:
 | **small** | a bug fix, a tweak | `/conductor fix <what's wrong>` |
 | **medium** | one feature | talk it through with Opus, then `/conductor build <what we decided>` |
 | **big** | a new app, a large refactor | the full path below: design with egm, then build with conductor |
+
+```mermaid
+flowchart LR
+  A["idea"] --> B["egm-brainstorm"]
+  B --> C["egm-draft"]
+  C --> D["egm-review"]
+  D --> E["egm-resolve"]
+  E --> F["commit"]
+  F --> G["/clear"]
+  G --> H["/conductor build from doc"]
+  H --> I["workers"]
+  I --> J["Opus review"]
+  J --> K["merge"]
+```
 
 ### The full path (big jobs)
 
@@ -121,7 +159,8 @@ Opus splits the doc into small tasks, shows you a 3-line plan and starts the wor
 - **Routing:** `routing.md`. Claude records which tiers pass or fail in a local, git-ignored `observed.md`.
 - **Worker rules:** `worker.md`.
 
-## Files
+<details>
+<summary>Files</summary>
 
 | file | what |
 |---|---|
@@ -135,7 +174,10 @@ Opus splits the doc into small tasks, shows you a 3-line plan and starts the wor
 | `setup.ps1` | installs and sets up everything (Windows PowerShell 5.1, no Node), safe to re-run |
 | `openrouter-check.ps1` | prints your OpenRouter free daily limit (50 or 1000) and how many requests are left today |
 
-## Known limits
+</details>
+
+<details>
+<summary>Known limits</summary>
 
 - Built and tested on Windows 11. Tiling reads herdr-core's layout file (`%LOCALAPPDATA%\herdr-core\Default\docs.json`). If that's missing (other OSes, or a format change), workers still open in the right tab, but herdr places them itself.
 - herdr-app has one window, so the categories are tabs. Labels only appear in the `conductor` layout that setup installs. Placing a worker in a background tab flips the view there for about a second, then your focus comes back. A keystroke typed in that moment can land in the worker.
@@ -144,5 +186,7 @@ Opus splits the doc into small tasks, shows you a 3-line plan and starts the wor
 - hc templates don't work on Windows (hc 0.1.21 runs them through `sh`), so workers start with plain `hc run`.
 - OpenCode workers report no status to hc. Their `hc send` report is the "done" signal.
 - The first time agy or Claude runs in a new folder, it asks "trust this folder?". The orchestrator accepts it for the project folder only.
+
+</details>
 
 MIT licensed.
