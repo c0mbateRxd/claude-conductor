@@ -22,7 +22,7 @@ The rest is plain `hc` (run `hc --help` if needed). Don't load the `herdr` skill
 
 ## 1. Brainstorm (you only, no workers)
 
-If this chat already settled the idea (the user brainstormed with you, then ran `/conductor build <idea>`), don't brainstorm again: write the plan from what was agreed, show it in 3 lines, and go. Otherwise clarify with the user until the goal and done-criteria are unambiguous. For big designs, offer `egm-brainstorm` / `egm-review` (egm runs on your side only). Write `.conductor/plan.md`: goal, tasks, dependencies, file ownership, and a **Status** table (`| task | tier | status | note |`, status = todo, running, review, merged, dropped or failed). Update its row whenever a task changes state: one small edit, and it's what makes resume possible. If the project is not a git repo, ask to `git init` so diffs stay reviewable.
+If this chat already settled the idea (the user brainstormed with you, then ran `/conductor build <idea>`), don't brainstorm again: write the plan from what was agreed, show it in 3 lines, and go. Otherwise clarify with the user until the goal and done-criteria are unambiguous. For big designs, offer `egm-brainstorm` / `egm-review` (egm runs on your side only). Write `.conductor/plan.md`: goal, tasks, dependencies, file ownership, and a **Status** table (`| task | tier | status | note |`, status = todo, running, review, merged, dropped or failed). Update its row whenever a task changes state: one small edit, and it's what makes resume possible. If the project is not a git repo, ask to `git init` and make a first commit: workers then get their own worktrees, and diffs stay reviewable.
 
 ## Resume (`/conductor resume`, or a new session finds `.conductor/plan.md` mid-job)
 
@@ -67,6 +67,7 @@ Worker rules and the report format come from `worker.md` automatically. You writ
 
 ## 5. Spawn, then let reports come to you
 
+- **Commit before each spawn wave.** Every agent worker gets its own git worktree (`.conductor/wt/<task>`, branch `conductor/<task>`) made from HEAD, so it can't see uncommitted changes (spawn.ps1 warns). Parallel workers can't overwrite each other. Spawn a dependent task only after merging what it needs. `node_modules` / `.venv` / `venv` are shared into the worktree. `-NoWorktree` puts a worker in the main folder (only for tasks that truly need it). No git repo or no commit yet: workers share the main folder.
 - Spawn every independent task in one Bash call, chained with `&&`.
 - **Where they appear** (each tab auto-tiles into a grid; each pane is labelled `<name> · <tier>`):
   - Your tab stays yours alone: no workers in it.
@@ -77,19 +78,20 @@ Worker rules and the report format come from `worker.md` automatically. You writ
 - Then end your turn, or keep doing your own work. Workers report with `hc send`, which arrives as your next input: `<name>: STATUS done|blocked|failed - ...`. Waiting this way costs zero tokens.
 - To block mid-turn instead, run `hc wait --children any >/dev/null; hc ls`. Never `sleep` or poll.
 - hc notifies you itself when a worker is blocked, errors or exits. Then run `hc read <name> --lines 0`.
-  - **Folder trust** prompt for this project folder: accept it (agy: `hc keys <name> enter`; claude: `hc keys <name> down enter`).
+  - **Folder trust** prompt: spawn.ps1 already accepts it for a new worktree, so a "blocked (permission)" right after spawning usually clears by itself. If it's still asking about the project folder or its `.conductor\wt\` path, accept it (agy: `hc keys <name> enter`; claude: `hc keys <name> down enter`).
   - Anything else: show the user and ask.
 - **Stuck:** a worker with no file changes and no report after ~5 minutes on a small task (some free models hang). Check `hc read <name> --lines 20`. If it shows `Rate limit` / `free-models-per-day` / a usage limit, re-spawn on the pair's other engine and skip that family for the day (routing.md, Quotas). Otherwise kill it and treat it as a failure (the ladder). Note the failure in `observed.md`.
 
 ## 6. Review every report yourself
 
-1. Read the report (and its `.conductor/results/<name>.md` if it mentions one).
-2. Run `git diff -- <its files>`.
-3. Run the Check yourself. Never accept on the worker's word.
+1. Read the report (and the results file it mentions; with a worktree it's in `.conductor/wt/<task>/.conductor/results/`).
+2. Review its changes: `git -C .conductor/wt/<task> status --short` and `git -C .conductor/wt/<task> diff` (no worktree: `git diff -- <its files>`).
+3. Run the Check yourself, inside the worktree. Never accept on the worker's word.
+4. Accept: `powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/conductor/merge.ps1" -Name <task>` commits the worktree, merges its branch and removes it. Reject for good: add `-Drop`. On `CONFLICT` your branch is unchanged: resolve it yourself if it's small, else drop it and re-spawn the task from the new HEAD.
 
 - Workers that report `done` **close themselves**. A `blocked` or `failed` worker stays open: `hc send <name> "<fix>"` or kill it.
-- Rework after a `done` that fails your review: write `.conductor/tasks/<name>-r2.md` with the exact failure and expected behavior, then spawn `<name>-r2` on the next rung of the ladder in routing.md (other engine, one level up; Sonnet only as the last rung).
-- End: kill any worker still open, run `hc rm` on finished ones you no longer need, then tell the user what shipped, what you verified, and the open risks.
+- Rework after a `done` that fails your review: write `.conductor/tasks/<name>-r2.md` with the exact failure and expected behavior, then spawn `<name>-r2` on the next rung of the ladder in routing.md (other engine, one level up; Sonnet only as the last rung). It continues in the same worktree, keeping the partial work.
+- End: kill any worker still open, run `hc rm` on finished ones you no longer need, merge or drop every worktree left (`git worktree list`), then tell the user what shipped, what you verified, and the open risks.
 
 ## Hard rules
 

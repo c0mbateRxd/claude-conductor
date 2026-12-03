@@ -6,7 +6,9 @@
 # Each pane is labelled "<name> - <tier>" by the conductor-pane header mod (see setup.ps1).
 # Runs on the PowerShell built into Windows (5.1) and on PowerShell 7.
 # Agent workers read .conductor/tasks/<Name>.md. spawn.ps1 -SelfTest checks the tiling math.
-param([string]$Name, [string]$Tier, [string]$Model, [string]$Command, [switch]$SelfTest)
+# In a git repo each agent worker gets its own worktree .conductor/wt/<task> (branch conductor/<task>);
+# <task>-r2, -r3 reuse it. merge.ps1 merges or drops it. -NoWorktree: work in the main folder.
+param([string]$Name, [string]$Tier, [string]$Model, [string]$Command, [switch]$NoWorktree, [switch]$SelfTest)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8  # herdr-app / hc print UTF-8
 $CoderCap = 8
@@ -68,8 +70,41 @@ $task = Join-Path $cwd ".conductor/tasks/$Name.md"
 if ($Tier -ne 'shell' -and -not (Test-Path $task)) { throw "Write the task first: $task" }
 New-Item -ItemType Directory -Force (Join-Path $cwd '.conductor/results') | Out-Null
 Set-Content (Join-Path $cwd '.conductor/.gitignore') '*'
+$results = Join-Path $cwd '.conductor/results'
 
-$msg = "You are worker '$Name'; the orchestrator's hc address is $env:HC_TERMINAL_ID. Read the rules in $(Join-Path $PSScriptRoot 'worker.md'), then do the task in $task."
+# Worktree: the worker edits its own copy, so parallel workers never overwrite each other.
+$workDir = $cwd; $newWt = $false; $wt = $null
+$top = if ($Tier -ne 'shell' -and -not $NoWorktree) { git -C $cwd rev-parse --show-toplevel 2>$null }
+if ($top -and (git -C $cwd rev-parse --verify -q HEAD 2>$null)) {
+  $top = [IO.Path]::GetFullPath($top)
+  $base = $Name -replace '-r\d+$', ''
+  $wt = Join-Path $cwd ".conductor/wt/$base"
+  $exclude = Join-Path (git -C $top rev-parse --path-format=absolute --git-common-dir) 'info/exclude'
+  # Local-only ignores (never committed): conductor's own files and Python bytecode stay out of worker commits.
+  if (-not ((Test-Path $exclude) -and (Select-String -Path $exclude -SimpleMatch '.conductor/' -Quiet))) { New-Item -ItemType Directory -Force (Split-Path $exclude) | Out-Null; Add-Content $exclude '.conductor/', '__pycache__/', '*.pyc' }
+  if (-not (Test-Path $wt)) {
+    $hasBranch = git -C $top rev-parse --verify -q "refs/heads/conductor/$base" 2>$null
+    if ($hasBranch) { git -C $top worktree add -q $wt "conductor/$base" 2>&1 | Out-Null } else { git -C $top worktree add -q -b "conductor/$base" $wt HEAD 2>&1 | Out-Null }
+    if ($LASTEXITCODE -ne 0) { throw "git worktree add failed for $wt" }
+    $newWt = $true
+  }
+  # Share installed dependencies (not in git) through junctions; merge.ps1 removes only the links.
+  foreach ($d in 'node_modules', '.venv', 'venv') {
+    $src = Join-Path $top $d; $dst = Join-Path $wt $d
+    if ((Test-Path $src) -and -not (Test-Path $dst)) { New-Item -ItemType Junction -Path $dst -Target $src | Out-Null }
+  }
+  $rel = [IO.Path]::GetFullPath($cwd).Substring($top.TrimEnd('\').Length).TrimStart('\')
+  $workDir = if ($rel) { Join-Path $wt $rel } else { $wt }
+  if (git -C $top status --porcelain --untracked-files=no) { Write-Warning "Uncommitted changes in $top are not in the worker's copy. Commit before spawning." }
+}
+
+# Every project path the worker sees must be inside its own folder, or it may edit the main folder instead.
+if ($wt) {
+  $copy = Join-Path $workDir '.conductor/tasks'; New-Item -ItemType Directory -Force $copy | Out-Null
+  Copy-Item $task $copy -Force; $task = Join-Path $copy "$Name.md"
+  $results = Join-Path $workDir '.conductor/results'; New-Item -ItemType Directory -Force $results | Out-Null
+}
+$msg = "You are worker '$Name'; the orchestrator's hc address is $env:HC_TERMINAL_ID. Your working folder is ${workDir}: create and edit files only inside it. Read the rules in $(Join-Path $PSScriptRoot 'worker.md'), then do the task in $task. Write any results file to $results."
 
 # The tier table is the free-only allow-list: nothing outside it can start. Never add paid models.
 function OC($m) {
@@ -101,7 +136,7 @@ foreach ($t in $mySpace.tabs) { if ($t.name -match '^(coders( \d+)?|support)$' -
 $tabName = Select-Tab $Name $count
 
 # Start hidden (no herdr labels) so herdr doesn't auto-place it; then give it a pane where the tiler says.
-$w = hc run --bg --json --name $Name --cwd $cwd --label "conductor.tier=$Tier" '--' @argv | ConvertFrom-Json
+$w = hc run --bg --json --name $Name --cwd $workDir --label "conductor.tier=$Tier" '--' @argv | ConvertFrom-Json
 if (-not $w.address) { throw "hc run failed: $w" }
 $docsPath = Join-Path $env:LOCALAPPDATA 'herdr-core/Default/docs.json'  # undocumented herdr-core file; fallback below
 function Wait-Pane($id) { for ($i = 0; $i -lt 50 -and -not (Select-String -Path $docsPath -SimpleMatch "`"$id`"" -Quiet); $i++) { Start-Sleep -Milliseconds 100 } }
@@ -146,4 +181,19 @@ try {
   hc label $w.address "herdr.space=$($mine.space)" "herdr.tab=$id" | Out-Null
   if (-not $catTabs[$tabName]) { Wait-Pane $w.address; herdr-app do tab.rename --id $id --name $tabName | Out-Null }
 }
-"spawned $Name ($Tier) as $($w.address) in $where"
+# A fresh worktree is a new folder, so agy/claude ask "trust this folder?". Accept only that exact prompt.
+if ($newWt -and $Tier -match '^(agy|claude)-') {
+  $leaf = '\.conductor[\\/]wt[\\/]' + [regex]::Escape($base)
+  for ($i = 0; $i -lt 60; $i++) {
+    $g = hc get $w.address --json | Out-String | ConvertFrom-Json
+    if ($g.state -ne 'live') { break }
+    if ($g.status -eq 'blocked') {
+      $scr = (hc read $w.address --lines 0 | Out-String) -replace '\s', ''
+      if ($scr -match 'trust' -and $scr -match $leaf) { if ($Tier -like 'agy-*') { hc keys $w.address enter | Out-Null } else { hc keys $w.address down enter | Out-Null } }
+      break
+    }
+    Start-Sleep -Milliseconds 250
+  }
+}
+$in = if ($wt) { " (worktree .conductor/wt/$base)" } else { '' }
+"spawned $Name ($Tier) as $($w.address) in $where$in"

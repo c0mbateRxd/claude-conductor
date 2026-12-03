@@ -10,6 +10,7 @@ Claude (Opus) is the brain: it brainstorms with you, plans, splits the work into
   | **support** | `test-` `dbg-` `web-` `sh-` `misc-` workers | no cap |
 
   Every pane header shows the worker and its tier, for example `code-auth · agy-high`. Opus's pane reads `opus · orchestrator`. Tabs appear without switching your view and disappear when empty.
+- **Workers can't overwrite each other.** In a git repo each worker edits its own copy (a git worktree in `.conductor/wt/<task>`). Opus reviews each copy and merges it with `merge.ps1`. Conflicts are refused cleanly and your branch stays untouched. Installed dependencies (`node_modules`, `.venv`) are shared into each copy, so tests still run.
 - **Workers close themselves** once they report `done`. Blocked or failed workers stay open for Opus to handle. Plain terminals (`-Tier shell`) close when their command ends.
 - **Load shared between agy and OpenCode.** Very complex code always goes to agy at max effort. Every other task type has a pair of free engines (normal code: agy / OpenCode DeepSeek; easy code and debugging: OpenCode / agy; crawling: OpenCode / agy...), and Opus picks whichever has fewer workers running. If a task keeps failing, it moves to the other engine one level stronger, then to Claude Sonnet as the last resort. Details in `routing.md`.
 - **$0 by design.** `spawn.ps1` has a fixed tier table that acts as an allow-list. Paid models (anything not marked free on OpenRouter or OpenCode) and Opus/Fable workers are refused.
@@ -81,6 +82,7 @@ You can also brainstorm with Opus first in the same chat and run `/conductor bui
 | `worker.md` | rules every worker reads first (report, then close yourself) |
 | `worker-mcp.json` | the Context7 MCP config passed to Claude workers only |
 | `spawn.ps1` | starts a worker with `hc`, picks its tab, tiles and labels its pane (`-SelfTest` checks the math) |
+| `merge.ps1` | accepts a worker's worktree (commit + merge) or drops it with `-Drop` |
 | `setup.ps1` | installs and sets up everything (Windows PowerShell 5.1, no Node), safe to re-run |
 | `openrouter-check.ps1` | prints your OpenRouter free daily limit (50 or 1000) and how many requests are left today |
 
@@ -88,6 +90,7 @@ You can also brainstorm with Opus first in the same chat and run `/conductor bui
 
 - Built and tested on Windows 11. Tiling reads herdr-core's layout file (`%LOCALAPPDATA%\herdr-core\Default\docs.json`). If that's missing (other OSes, or a format change), workers still open in the right tab, but herdr places them itself.
 - herdr-app has one window, so the categories are tabs. Labels only appear in the `conductor` layout that setup installs. Placing a worker in a background tab flips the view there for about a second, then your focus comes back. A keystroke typed in that moment can land in the worker.
+- Worktrees start from your last commit, so Opus commits before each wave of workers. A worker that needs uncommitted work waits for it to be merged.
 - herdr can only split a pane in half, so tabs with 8 or 16 panes tile perfectly evenly, while other counts mix two pane sizes (for example 12 = 8 small + 4 large). Coder tabs stop at 8, so they're always even.
 - hc templates don't work on Windows (hc 0.1.21 runs them through `sh`), so workers start with plain `hc run`.
 - OpenCode workers report no status to hc. Their `hc send` report is the "done" signal.
