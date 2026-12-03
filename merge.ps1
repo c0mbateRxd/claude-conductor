@@ -33,6 +33,8 @@ if (-not $Drop) {
   } else { $result = "no changes in $base (nothing merged)" }
 } else { $result = "dropped $base" }
 
+# The worker's finished pane keeps the folder open on Windows: close it first (accept or drop both end the task).
+if (Get-Command hc -ErrorAction SilentlyContinue) { foreach ($n in @($Name, $base) | Select-Object -Unique) { hc kill $n 2>&1 | Out-Null; hc rm $n 2>&1 | Out-Null } }
 # Windows can keep the folder busy for a moment after the worker exits: retry, then clean up by hand.
 for ($i = 0; $i -lt 10 -and (Test-Path $wt); $i++) { git -C $top worktree remove --force $wt 2>&1 | Out-Null; if (Test-Path $wt) { Start-Sleep -Seconds 1 } }
 if (Test-Path $wt) { Remove-Item $wt -Recurse -Force -ErrorAction SilentlyContinue; git -C $top worktree prune }

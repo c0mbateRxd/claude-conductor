@@ -91,16 +91,19 @@ if (Has 'agy') {
   else { agy mcp add playwright npx -- @Playwright 2>&1 | Out-Null; Say "  added    playwright ($($Browser[0]), headless)" Green }
 } else { Say "  skipped (agy not installed)" Yellow }
 
-Say "`n== 4/7 OpenCode: ponytail plugin + unslop skill + Context7 docs + Playwright browser (optional)" Cyan
+Say "`n== 4/7 OpenCode: ponytail plugin + unslop skill + Context7 docs" Cyan
 if (Has 'opencode') {
   $cfg = Join-Path $HOME '.config/opencode/opencode.json'
   if ((Test-Path $cfg) -and ((Read-Text $cfg) -match 'dietrichgebert/ponytail')) { Say "  ok       ponytail (already in opencode.json)" Green }
   else { opencode plugin add '@dietrichgebert/ponytail' 2>&1 | Out-Null; Say "  added    ponytail" Green }
   if ((Test-Path $cfg) -and ((Read-Text $cfg) -match 'context7')) { Say "  ok       context7 (already)" Green }
   else { opencode mcp add context7 --url $Context7 --global 2>&1 | Out-Null; Say "  added    context7" Green }
-  if (-not $Playwright) { Say "  skipped  playwright browser tools (optional: needs Node.js 20+ and Edge or Chrome)" Yellow }
-  elseif ((Test-Path $cfg) -and ((Read-Text $cfg) -match 'playwright')) { Say "  ok       playwright (already)" Green }
-  else { opencode mcp add playwright --global -- npx @Playwright 2>&1 | Out-Null; Say "  added    playwright ($($Browser[0]), headless)" Green }
+  # No Playwright here: OpenCode's background service starts it per worker folder and never stops it
+  # (leaked browsers, locked worktrees). Browser tasks go to agy. Remove it if an older setup added it.
+  if ((Test-Path $cfg) -and ((Read-Text $cfg) -match 'playwright')) {
+    $j = Read-Text $cfg | ConvertFrom-Json
+    foreach ($m in @($j.mcp, $j.mcp.servers)) { if ($m -and $m.playwright) { $m.PSObject.Properties.Remove('playwright'); Write-Text $cfg ($j | ConvertTo-Json -Depth 20); Say "  removed  playwright (browser tasks go to agy)" Green } }
+  }
   # OpenCode reads ~/.config/opencode/skills; take unslop from Claude's plugin cache.
   $src = Get-ChildItem (Join-Path $HOME '.claude/plugins/cache/heydamir/unslop') -Directory -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending | ForEach-Object { Join-Path $_.FullName 'skills/unslop' } | Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -146,11 +149,11 @@ else {
     $js = $js.Replace('import { panes, props, run, theme, home, layout } from "herdr";', 'import { panes, props, run, theme, home, layout, terminals } from "herdr";')
     $old = '    const name = ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";'
     $new = @'
-    // conductor: label workers "<name> · <tier>" and the orchestrator "opus · orchestrator".
+    // conductor: label workers "<name> \u00b7 <tier>" and the orchestrator "opus \u00b7 orchestrator".
     const term = p.terminal ? terminals().find((x) => x.address === p.terminal) : null;
     const lab = term?.labels || {};
-    const name = lab["conductor.role"] === "orchestrator" ? "opus · orchestrator"
-      : lab["conductor.tier"] ? `${term.name || p.terminal} · ${lab["conductor.tier"]}`
+    const name = lab["conductor.role"] === "orchestrator" ? "opus \u00b7 orchestrator"
+      : lab["conductor.tier"] ? `${term.name || p.terminal} \u00b7 ${lab["conductor.tier"]}`
       : ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";
 '@
     if (-not $js.Contains($old)) { Say "  FAILED   Herdr's pane header changed; labels not installed (workers still work)." Red }

@@ -65,7 +65,7 @@ Then it sets everything up:
 - Adds the free **Context7** docs MCP (`https://mcp.context7.com/mcp`) to agy and OpenCode, so workers look up current library APIs instead of guessing. Claude workers get it per launch (`worker-mcp.json`). It's never added to your own Claude/Opus, so it costs Opus no context.
 - Optionally saves your OpenRouter key for the free-limit check (press Enter to skip).
 - Sets `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` (forced), so no subagent ever runs on Opus. It backs up `settings.json` first, and never touches it if it isn't valid JSON.
-- **Optional:** if Node.js 20+ and Edge or Chrome are already installed, it adds the **Playwright** browser MCP (headless, one isolated browser per worker) to agy and OpenCode, so workers can click through your app and test UI. Without Node it's skipped: everything else works the same, and setup never installs Node.
+- **Optional:** if Node.js 20+ and Edge or Chrome are already installed, it adds the **Playwright** browser MCP (headless, one isolated browser per worker) to agy, so agy workers can click through your app and test UI. Without Node it's skipped: everything else works the same, and setup never installs Node.
 - Adds a thin **status bar** at the bottom of Herdr: live workers per tab (click one to open it), how many need you, agy's quota left and OpenRouter's free requests left today. It refreshes quotas every 1 and 5 minutes, so it costs Opus no tokens.
 - Installs the pane labels: a copy of Herdr's pane header (`conductor-pane`) inside a copy of your layout (`conductor`). Copies don't get Herdr's future layout updates. To undo: `herdr-app do layout.switch --name main`.
 

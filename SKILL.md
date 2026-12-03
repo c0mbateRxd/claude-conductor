@@ -90,7 +90,7 @@ Worker rules and the report format come from `worker.md` automatically. You writ
    - **Bigger or riskier diffs** (over ~50 changed lines, or touching auth, data, money, or deletes): also run the `ponytail:ponytail-review` skill on the worktree's diff. It checks logic, safety, load, tests and bloat. Rework what it flags as a real problem, and skip its nits.
 4. Accept: `powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/conductor/merge.ps1" -Name <task>` commits the worktree, merges its branch and removes it. Reject for good: add `-Drop`. On `CONFLICT` your branch is unchanged: resolve it yourself if it's small, else drop it and re-spawn the task from the new HEAD.
 
-- Workers that report `done` **close themselves**. A `blocked` or `failed` worker stays open: `hc send <name> "<fix>"` or kill it.
+- Workers that report `done` **close themselves**; merge.ps1 also removes the worker's pane (accept or drop ends the task). A `blocked` or `failed` worker stays open: `hc send <name> "<fix>"` or kill it.
 - Rework after a `done` that fails your review: write `.conductor/tasks/<name>-r2.md` with the exact failure and expected behavior, then spawn `<name>-r2` on the next rung of the ladder in routing.md (other engine, one level up; Sonnet only as the last rung). It continues in the same worktree, keeping the partial work.
 - End: kill any worker still open, run `hc rm` on finished ones you no longer need, merge or drop every worktree left (`git worktree list`), then tell the user what shipped, what you verified, and the open risks.
 

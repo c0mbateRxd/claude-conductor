@@ -38,7 +38,7 @@ Each task type has a **pair** of free engines, plus a 3rd when OpenRouter allows
 | UI polish (add "use the unslop skill" to the task) | `agy-high` / `zen-deepseek` | `oc-ultra` | no |
 | second opinion on a risky diff (optional) | `claude-haiku` | – | – |
 
-**Browser tasks** (UI checks, click-through tests, JS-heavy pages): if setup added Playwright, agy and OpenCode workers have browser tools. Add "use the playwright browser tools" to the task. Claude workers don't have them.
+**Browser tasks** (UI checks, click-through tests, JS-heavy pages): route to an `agy-*` tier only (if setup added Playwright) and add "use the playwright browser tools" to the task. OpenCode and Claude workers have no browser tools: OpenCode's background service never closes a Playwright browser, so setup leaves it out there.
 
 At 50 a day, `oc-fast` / `oc-ultra` are only spare capacity for non-pinned rows while the cap lasts.
 
