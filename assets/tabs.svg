@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-labelledby="title desc">
+  <title id="title">Herdr window during a conductor run</title>
+  <desc id="desc">A dark app window with four tabs, the coders tab open on a grid of eight worker terminals, and a status bar at the bottom.</desc>
+
+  <rect x="0" y="0" width="1280" height="640" rx="16" fill="#0f1720"/>
+  <rect x="32" y="32" width="1216" height="576" rx="12" fill="#111a24" stroke="#223041" stroke-width="1.5"/>
+
+  <g font-family="Segoe UI, Inter, -apple-system, Helvetica, Arial, sans-serif">
+    <!-- tab strip -->
+    <text x="96" y="66" text-anchor="middle" font-size="15" fill="#8b949e">opus</text>
+    <text x="184" y="66" text-anchor="middle" font-size="15" font-weight="600" fill="#e6edf3">coders</text>
+    <text x="288" y="66" text-anchor="middle" font-size="15" fill="#8b949e">coders 2</text>
+    <text x="400" y="66" text-anchor="middle" font-size="15" fill="#8b949e">support</text>
+    <rect x="156" y="84" width="56" height="3" rx="1.5" fill="#3b82f6"/>
+    <line x1="32" y1="88" x2="1248" y2="88" stroke="#223041" stroke-width="1.5"/>
+
+    <rect x="1160" y="56" width="8" height="8" rx="2" fill="#3b82f6"/>
+    <text x="1216" y="66" text-anchor="end" font-size="15" font-weight="600" fill="#e6edf3">herdr</text>
+
+    <!-- coders pane: code-auth -->
+    <g>
+      <rect x="40" y="104" width="288" height="208" rx="8" fill="#151f2a" stroke="#223041" stroke-width="1.5"/>
+      <circle cx="56" cy="128" r="4" fill="#22c55e"/>
+      <text x="72" y="133" font-size="13" font-weight="600" fill="#e6edf3">code-auth<tspan font-weight="400" fill="#8b949e"> · agy-high</tspan></text>
+      <line x1="40" y1="152" x2="328" y2="152" stroke="#1e2a37" stroke-width="1.5"/>
+      <g font-family="Cascadia Mono, Consolas, monospace" font-size="13" fill="#8b949e">
+        <text x="64" y="176">editing src/auth.py</text>
+        <text x="64" y="200">running check...</text>
+        <text x="64" y="224">STATUS done</text>
+      </g>
+    </g>
+
+    <!-- coders pane: code-api -->
+    <g>
+      <rect x="344" y="104" width="288" height="208" rx="8" fill="#151f2a" stroke="#223041" stroke-width="1.5"/>
+      <circle cx="360" cy="128" r="4" fill="#22c55e"/>
+      <text x="376" y="133" font-size="13" font-weight="600" fill="#e6edf3">code-api<tspan font-weight="400" fill="#8b949e"> · zen-deepseek</tspan></text>
+      <line x1="344" y1="152" x2="632" y2="152" stroke="#1e2a37" stroke-width="1.5"/>
+      <g font-family="Cascadia Mono, Consolas, monospace" font-size="13" fill="#8b949e">
+        <text x="368" y="176">reading openapi.json</text>
+        <text x="368" y="200">writing 6 routes</text>
+        <text x="368" y="224">STATUS done</text>
+      </g>
+    </g>
+
+    <!-- coders pane: code-ui -->
+    <g>
+      <rect x="648" y="104" width="288" height="208" rx="8" fill="#151f2a" stroke="#223041" stroke-width="1.5"/>
+      <circle cx="664" cy="128" r="4" fill="#22c55e"/>
+      <text x="680" y="133" font-size="13" font-weight="600" fill="#e6edf3">code-ui<tspan font-weight="400" fill="#8b949e"> · agy-high</tspan></text>
+      <line x1="648" y1="152" x2="936" y2="152" stroke="#1e2a37" stroke-width="1.5"/>
+      <g font-family="Cascadia Mono, Consolas, monospace" font-size="13" fill="#8b949e">
+        <text x="672" y="176">editing app/page.tsx</text>
+        <text x="672" y="200">npm run build</text>
+        <text x="672" y="224">STATUS done</text>
+      </g>
+    </g>
+
+    <!-- coders pane: code-db -->
+    <g>
+      <rect x="952" y="104" width="288" height="208" rx="8" fill="#151f2a" stroke="#223041" stroke-width="1.5"/>
+      <circle cx="968" cy="128" r="4" fill="#22c55e"/>
+      <text x="984" y="133" font-size="13" font-weight="600" fill="#e6edf3">code-db<tspan font-weight="400" fill="#8b949e"> · oc-ultra</tspan></text>
+      <line x1="952" y1="152" x2="1240" y2="152" stroke="#1e2a37" stroke-width="1.5"/>
+      <g font-family="Cascadia Mono, Consolas, monospace" font-size="13" fill="#8b949e">
+        <text x="976" y="176">migrating schema 004</text>
+        <text x="976" y="200">running check...</text>
+        <text x="976" y="224">STATUS done</text>
+      </g>
+    </g>
+
+    <!-- coders pane: code-tests -->
+    <g>
+      <rect x="40" y="328" width="288" height="208" rx="8" fill="#151f2a" stroke="#223041" stroke-width="1.5"/>
+      <circle cx="56" cy="352" r="4" fill="#22c55e"/>
+      <text x="72" y="357" font-size="13" font-weight="600" fill="#e6edf3">code-tests<tspan font-weight="400" fill="#8b949e"> · zen-deepseek</tspan></text>
+      <line x1="40" y1="376" x2="328" y2="376" stroke="#1e2a37" stroke-width="1.5"/>
+      <g font-family="Cascadia Mono, Consolas, monospace" font-size="13" fill="#8b949e">
+        <text x="64" y="400">collected 42 tests</text>
+        <text x="64" y="424">pytest -q</text>
+        <text x="64" y="448">STATUS done</text>
+      </g>
+    </g>
+
+    <!-- coders pane: code-cli -->
+    <g>
+      <rect x="344" y="328" width="288" height="208" rx="8" fill="#151f2a" stroke="#223041" stroke-width="1.5"/>
+      <circle cx="360" cy="352" r="4" fill="#22c55e"/>
+      <text x="376" y="357" font-size="13" font-weight="600" fill="#e6edf3">code-cli<tspan font-weight="400" fill="#8b949e"> · agy-medium</tspan></text>
+      <line x1="344" y1="376" x2="632" y2="376" stroke="#1e2a37" stroke-width="1.5"/>
+      <g font-family="Cascadia Mono, Consolas, monospace" font-size="13" fill="#8b949e">
+        <text x="368" y="400">editing cmd/root.go</text>
+        <text x="368" y="424">go test ./...</text>
+        <text x="368" y="448">STATUS done</text>
+      </g>
+    </g>
+
+    <!-- coders pane: code-docs -->
+    <g>
+      <rect x="648" y="328" width="288" height="208" rx="8" fill="#151f2a" stroke="#223041" stroke-width="1.5"/>
+      <circle cx="664" cy="352" r="4" fill="#22c55e"/>
+      <text x="680" y="357" font-size="13" font-weight="600" fill="#e6edf3">code-docs<tspan font-weight="400" fill="#8b949e"> · zen-mimo</tspan></text>
+      <line x1="648" y1="376" x2="936" y2="376" stroke="#1e2a37" stroke-width="1.5"/>
+      <g font-family="Cascadia Mono, Consolas, monospace" font-size="13" fill="#8b949e">
+        <text x="672" y="400">writing README.md</text>
+        <text x="672" y="424">checking links</text>
+        <text x="672" y="448">STATUS done</text>
+      </g>
+    </g>
+
+    <!-- coders pane: code-fix (Claude, last resort) -->
+    <g>
+      <rect x="952" y="328" width="288" height="208" rx="8" fill="#151f2a" stroke="#223041" stroke-width="1.5"/>
+      <circle cx="968" cy="352" r="4" fill="#f59e0b"/>
+      <text x="984" y="357" font-size="13" font-weight="600" fill="#e6edf3">code-fix<tspan font-weight="400" fill="#8b949e"> · claude-sonnet</tspan></text>
+      <line x1="952" y1="376" x2="1240" y2="376" stroke="#1e2a37" stroke-width="1.5"/>
+      <g font-family="Cascadia Mono, Consolas, monospace" font-size="13" fill="#8b949e">
+        <text x="976" y="400">reading traceback</text>
+        <text x="976" y="424">patching retry loop</text>
+        <text x="976" y="448">STATUS done</text>
+      </g>
+    </g>
+
+    <!-- status bar -->
+    <line x1="32" y1="552" x2="1248" y2="552" stroke="#223041" stroke-width="1.5"/>
+    <text x="48" y="584" font-size="13" fill="#8b949e"><tspan font-weight="600" fill="#e6edf3">conductor</tspan> · coders 8 · coders 2 3 · support 2 · <tspan fill="#22c55e">0 need you</tspan> · agy 96% 5h · OpenRouter 50/day</text>
+  </g>
+</svg>
