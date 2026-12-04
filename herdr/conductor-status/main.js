@@ -50,11 +50,14 @@ export default class ConductorStatus extends View {
     const names = new Map();
     for (const s of spaces()) for (const tb of s.tabs) names.set(tb.id, tb.name);
     const sep = () => div().text_color(t.border).child("|");
-    let bar = h_flex().id("conductor-status").size_full().px(12).gap(10).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.5).text_color(t.muted)
-      .child(div().font_medium().text_color(t.foreground).child("conductor"));
-    if (tabs.size === 0) bar = bar.child(div().text_color(t.dim).child("no workers"));
-    for (const [id, n] of tabs) bar = bar.child(div().id(`cs-${id}`).cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(() => run("tab.select", { id })).child(`${names.get(id) ?? "tab"} ${n}`));
-    if (blocked) bar = bar.child(div().text_color(t.blocked).child(`${blocked} need you`));
+    // Accent label + brighter text, so the bar doesn't blend into Herdr's own status bar above it.
+    let bar = h_flex().id("conductor-status").size_full().px(10).gap(12).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(12.5).text_color(t.muted)
+      .child(div().px(8).py(1).rounded(4).bg(t.accent).text_color(t.accent_foreground).font_medium().child("conductor"));
+    if (tabs.size === 0) bar = bar.child(div().text_color(t.muted).child("no workers running"));
+    for (const [id, n] of tabs) bar = bar.child(h_flex().id(`cs-${id}`).gap(5).items_center().cursor_pointer().text_color(t.foreground).hover((s) => s.text_color(t.accent))
+      .on_click(() => run("tab.select", { id }))
+      .child(div().size(7).rounded(4).bg(t.working)).child(`${names.get(id) ?? "tab"} ${n}`));
+    if (blocked) bar = bar.child(div().font_medium().text_color(t.blocked).child(`${blocked} need you`));
     return bar.child(div().flex_1())
       .when(Boolean(this.agy), (el) => el.child(div().child(this.agy)))
       .when(Boolean(this.agy && this.or), (el) => el.child(sep()))
