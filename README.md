@@ -23,7 +23,7 @@
 
 ## How it works
 
-![How conductor works](assets/how-it-works.svg?v=3)
+![How conductor works](assets/workflow.svg)
 
 - **Isolated worktrees:** each agent edits its own git worktree in `.conductor/wt/<task>` (sharing `node_modules`, `.venv`, and `venv`), so parallel workers never overwrite each other.
 - **Reviewed merges:** Opus re-runs every check and merges accepted worktrees with `merge.ps1` (or drops them with `-Drop`); conflicts leave your branch untouched.
@@ -31,7 +31,7 @@
 
 ## What you see
 
-![Herdr with conductor running](assets/herdr-window.svg?v=2)
+![Herdr with conductor running](assets/herdr-screen.svg)
 
 Tabs open as needed, and each one tiles into an even grid:
 
