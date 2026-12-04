@@ -2,13 +2,14 @@
 // how many need you, agy quota and OpenRouter free requests left today.
 import { View, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, terminals, spaces, theme, run, exec, home, checking } from "herdr";
+import { panes, terminals, spaces, theme, run, exec, home, checking, readTextFile } from "herdr";
 
 export default class ConductorStatus extends View {
   init(_props, cx) {
-    this.agy = null; this.or = null;  // {h5, wk} percent left; {limit, left} or {limit, nokey}
+    this.agy = null; this.or = null; this.claude = null;  // {h5, wk} percent left; {limit, left} or {limit, nokey}
     if (checking()) return;
-    this.refreshAgy(cx); this.refreshOr(cx);
+    this.refreshAgy(cx); this.refreshOr(cx); this.refreshClaude(cx);
+    cx.timer.every(30000, (cx) => this.refreshClaude(cx)); // a local file: cheap
     cx.timer.every(60000, (cx) => this.refreshAgy(cx));   // agy usage: cheap, local
     cx.timer.every(300000, (cx) => this.refreshOr(cx));   // OpenRouter key endpoint: gentle
   }
@@ -20,6 +21,23 @@ export default class ConductorStatus extends View {
         const pct = (re) => { const m = r.stdout.match(re); return m ? Number(m[1]) : null; };
         this.agy = { h5: pct(/Five Hour Limit Remaining\s+(\d+)%/i), wk: pct(/Weekly Limit Remaining\s+(\d+)%/i) };
       } catch { this.agy = { missing: true }; }
+      cx.notify();
+    });
+  }
+
+  // Claude Code hands plan usage to its status-line command, which saves it to this file (see README).
+  refreshClaude(cx) {
+    cx.spawn(async (cx) => {
+      try {
+        const txt = await readTextFile(`${home()}/.config/conductor/claude-status.json`);
+        if (!txt) this.claude = null;  // not set up (or removed): hide the gauge
+        const rl = txt ? JSON.parse(txt).rate_limits : null;
+        if (rl) {  // keep the last known values when a fresh session hasn't reported yet
+          const now = Date.now() / 1000;
+          const left = (w) => (w ? (w.resets_at && w.resets_at < now ? 100 : Math.round(100 - w.used_percentage)) : null);
+          this.claude = { h5: left(rl.five_hour), wk: left(rl.seven_day) };
+        }
+      } catch { /* half-written file: try again next tick */ }
       cx.notify();
     });
   }
@@ -69,6 +87,12 @@ export default class ConductorStatus extends View {
       .when(a.missing, (el) => el.child("agy not installed"))
       .when(a.h5 != null, (el) => el.child(gauge("5-hour", a.h5)))
       .when(a.wk != null, (el) => el.child(gauge("this week", a.wk))));
+    const c = this.claude;
+    if (c && (c.h5 != null || c.wk != null)) bar = bar.child(sep()).child(h_flex().id("cs-claude").gap(10).items_center()
+      .tooltip("Your Claude plan still LEFT: Opus here plus any Claude workers. Updates each time Claude replies. Claude workers are the last resort, so this mostly drains from Opus.")
+      .child(div().text_color(t.foreground).child("Claude left:"))
+      .when(c.h5 != null, (el) => el.child(gauge("5-hour", c.h5)))
+      .when(c.wk != null, (el) => el.child(gauge("this week", c.wk))));
     const o = this.or;
     if (o) {
       if (a) bar = bar.child(sep());
