@@ -247,7 +247,7 @@ No. `spawn.ps1` refuses Opus and Fable tiers, and setup sets Claude Code setting
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). Please follow the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Security
 
