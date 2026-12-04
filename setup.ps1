@@ -186,15 +186,12 @@ else {
 Say "`n== 7/7 OpenRouter free limit (optional: 50/day, or 1000/day once 10 credits were bought)" Cyan
 $kf = Join-Path $HOME '.config/conductor/openrouter.key'
 if (-not (Test-Path $kf) -and -not $env:OPENROUTER_API_KEY -and -not [Console]::IsInputRedirected) {
-  $sec = Read-Host '  Paste your OpenRouter key so conductor can check your daily free limit (Enter to skip)' -AsSecureString
-  $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
-  if ($plain.Trim()) {
-    New-Item -ItemType Directory -Force (Split-Path $kf) | Out-Null
-    Write-Text $kf $plain.Trim()
-    icacls $kf /inheritance:r /grant:r "$($env:USERNAME):F" | Out-Null  # readable by you only
-  }
+  Say '  Paste your OpenRouter key so conductor can check your daily free limit (Enter to skip):'
+  powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'openrouter-check.ps1') -SetKey | ForEach-Object { Say "  $_" Green }
 }
-powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'openrouter-check.ps1') | ForEach-Object { Say "  $_" Green }
+else {
+  powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'openrouter-check.ps1') | ForEach-Object { Say "  $_" Green }
+}
 
 Say "`n== Self-test" Cyan
 powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'spawn.ps1') -SelfTest
