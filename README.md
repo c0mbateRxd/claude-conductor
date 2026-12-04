@@ -11,7 +11,7 @@ Claude (Opus) is the brain: it brainstorms with you, plans, splits the work into
 
 ## How it works
 
-![How conductor works](assets/architecture.svg)
+![How conductor works](assets/how-it-works.svg)
 
 - Opus plans each job, splits it into small tasks and reviews every result.
 - Workers get a tier from a fixed cost table: agy, OpenCode's free models, or free OpenRouter models. Paid models are refused.
@@ -21,7 +21,7 @@ Claude (Opus) is the brain: it brainstorms with you, plans, splits the work into
 
 ## What you see
 
-![Herdr with conductor running](assets/tabs.svg)
+![Herdr with conductor running](assets/herdr-window.svg)
 
 Tabs open as needed, and each one tiles into an even grid:
 
