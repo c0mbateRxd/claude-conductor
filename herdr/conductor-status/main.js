@@ -6,7 +6,7 @@ import { panes, terminals, spaces, theme, run, exec, home, checking } from "herd
 
 export default class ConductorStatus extends View {
   init(_props, cx) {
-    this.agy = ""; this.or = "";
+    this.agy = null; this.or = null;  // {h5, wk} percent left; {limit, left} or {limit, nokey}
     if (checking()) return;
     this.refreshAgy(cx); this.refreshOr(cx);
     cx.timer.every(60000, (cx) => this.refreshAgy(cx));   // agy usage: cheap, local
@@ -17,10 +17,9 @@ export default class ConductorStatus extends View {
     cx.spawn(async (cx) => {
       try {
         const r = await exec("agy", ["usage"], { timeout: 20000 });
-        const pct = (re) => (r.stdout.match(re) || [])[1];
-        const h5 = pct(/Five Hour Limit Remaining\s+(\d+%)/i), wk = pct(/Weekly Limit Remaining\s+(\d+%)/i);
-        this.agy = h5 ? `agy ${h5} 5h · ${wk ?? "?"} week` : "agy quota ?";
-      } catch { this.agy = "agy not found"; }
+        const pct = (re) => { const m = r.stdout.match(re); return m ? Number(m[1]) : null; };
+        this.agy = { h5: pct(/Five Hour Limit Remaining\s+(\d+)%/i), wk: pct(/Weekly Limit Remaining\s+(\d+)%/i) };
+      } catch { this.agy = { missing: true }; }
       cx.notify();
     });
   }
@@ -31,8 +30,8 @@ export default class ConductorStatus extends View {
         const script = `${home()}/.claude/skills/conductor/openrouter-check.ps1`;
         const r = await exec("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script], { timeout: 30000 });
         const m = r.stdout.match(/(\d+) free requests\/day, (\d+) left/);
-        this.or = m ? `OpenRouter ${m[2]}/${m[1]} left` : (/no key/.test(r.stdout) ? "OpenRouter 50/day (no key)" : "OpenRouter ?");
-      } catch { this.or = ""; }
+        this.or = m ? { limit: Number(m[1]), left: Number(m[2]) } : { limit: 50, nokey: /no key/.test(r.stdout), unknown: !/no key/.test(r.stdout) };
+      } catch { this.or = null; }
       cx.notify();
     });
   }
@@ -58,9 +57,28 @@ export default class ConductorStatus extends View {
       .on_click(() => run("tab.select", { id }))
       .child(div().size(7).rounded(4).bg(t.working)).child(`${names.get(id) ?? "tab"} ${n}`));
     if (blocked) bar = bar.child(div().font_medium().text_color(t.blocked).child(`${blocked} need you`));
-    return bar.child(div().flex_1())
-      .when(Boolean(this.agy), (el) => el.child(div().child(this.agy)))
-      .when(Boolean(this.agy && this.or), (el) => el.child(sep()))
-      .when(Boolean(this.or), (el) => el.child(div().child(this.or)));
+    // A small bar: how much is LEFT. Green when plenty, amber under 50%, red under 20%.
+    const meter = (pct) => div().w(56).h(6).rounded(3).bg(t.border).overflow_hidden()
+      .child(div().h(6).rounded(3).w(Math.max(2, Math.round(56 * pct / 100))).bg(pct < 20 ? t.blocked : pct < 50 ? t.working : t.done));
+    const gauge = (label, pct) => h_flex().gap(5).items_center().child(label).child(meter(pct)).child(div().text_color(t.foreground).child(`${pct}%`));
+    bar = bar.child(div().flex_1());
+    const a = this.agy;
+    if (a) bar = bar.child(h_flex().id("cs-agy").gap(10).items_center()
+      .tooltip("agy (Gemini) quota still LEFT. The 5-hour window refills every 5 hours, the weekly one every week. When it runs low, conductor gives more work to OpenCode.")
+      .child(div().text_color(t.foreground).child("agy left:"))
+      .when(a.missing, (el) => el.child("agy not installed"))
+      .when(a.h5 != null, (el) => el.child(gauge("5-hour", a.h5)))
+      .when(a.wk != null, (el) => el.child(gauge("this week", a.wk))));
+    const o = this.or;
+    if (o) {
+      if (a) bar = bar.child(sep());
+      bar = bar.child(h_flex().id("cs-or").gap(5).items_center()
+        .tooltip("Free OpenRouter models allow 50 requests a day, or 1000 after buying 10 credits once (free models still cost nothing). Resets at midnight UTC.")
+        .child(div().text_color(t.foreground).child("OpenRouter free today:"))
+        .when(o.left != null, (el) => el.child(meter(Math.round(100 * o.left / o.limit))).child(div().text_color(t.foreground).child(`${o.left} of ${o.limit} left`)))
+        .when(Boolean(o.nokey), (el) => el.child(`limit 50 requests, usage not tracked (no key saved)`))
+        .when(Boolean(o.unknown), (el) => el.child("couldn't check (assume 50)")));
+    }
+    return bar;
   }
 }
