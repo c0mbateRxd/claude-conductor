@@ -66,7 +66,8 @@ Then it sets everything up:
 - Optionally saves your OpenRouter key for the free-limit check (press Enter to skip).
 - Sets `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` (forced), so no subagent ever runs on Opus. It backs up `settings.json` first, and never touches it if it isn't valid JSON.
 - **Optional:** if Node.js 20+ and Edge or Chrome are already installed, it adds the **Playwright** browser MCP (headless, one isolated browser per worker) to agy, so agy workers can click through your app and test UI. Without Node it's skipped: everything else works the same, and setup never installs Node.
-- Adds a thin **status bar** at the bottom of Herdr: live workers per tab (click one to open it), how many need you, agy's quota left and OpenRouter's free requests left today. It refreshes quotas every 1 and 5 minutes, so it costs Opus no tokens.
+- Adds a **status bar** at the bottom of Herdr: live workers per tab (click one to open it), how many need you, and progress bars for what's left of your agy and Claude quotas (5-hour and weekly) and of OpenRouter's free requests today. Hover any part for an explanation. It all runs locally, so it costs no tokens.
+  - For the Claude bars, setup adds a Claude Code `statusLine` that saves the plan usage Claude Code already has to `~/.config/conductor/claude-status.json`. It prints nothing and uses no tokens. If you already have a status line, setup keeps yours and the Claude bars stay hidden.
 - Installs the pane labels: a copy of Herdr's pane header (`conductor-pane`) inside a copy of your layout (`conductor`). Copies don't get Herdr's future layout updates. To undo: `herdr-app do layout.switch --name main`.
 
 **2. Log in once.** Open a **new** cmd window (so it sees the new tools), then:

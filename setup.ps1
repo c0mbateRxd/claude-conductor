@@ -115,25 +115,35 @@ if (Has 'opencode') {
   } else { Say "  skipped  unslop (not found in Claude's plugin cache)" Yellow }
 } else { Say "  skipped (opencode not installed)" Yellow }
 
-Say "`n== 5/7 Claude settings: subagents never run on Opus" Cyan
+Say "`n== 5/7 Claude settings: subagents never run on Opus + plan usage for the status bar" Cyan
 $sp = Join-Path $HOME '.claude/settings.json'
 $s = $null
 if (-not (Test-Path $sp)) { $s = [pscustomobject]@{} }
 else { try { $s = (Read-Text $sp) | ConvertFrom-Json -ErrorAction Stop } catch { } }
+# A local command, no model and no tokens: it saves the plan usage Claude Code hands it, prints nothing.
+$statusCmd = 'mkdir -p ~/.config/conductor && cat > ~/.config/conductor/claude-status.json'
 if ($s -isnot [Management.Automation.PSCustomObject]) {
   # Never overwrite a settings file we couldn't parse.
   Say "  SKIPPED  $sp isn't valid JSON. Add this by hand inside it:" Yellow
   Say '           "env": { "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1" }' Yellow
 }
-elseif ($s.env.CLAUDE_CODE_SUBAGENT_MODEL -eq 'sonnet' -and $s.env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE -eq '1') { Say "  ok       already set" Green }
 else {
-  if ($s.env -isnot [Management.Automation.PSCustomObject]) { $s | Add-Member -Force env ([pscustomobject]@{}) }
-  $s.env | Add-Member -Force CLAUDE_CODE_SUBAGENT_MODEL 'sonnet'
-  $s.env | Add-Member -Force CLAUDE_CODE_SUBAGENT_MODEL_FORCE '1'
-  New-Item -ItemType Directory -Force (Split-Path $sp) | Out-Null
-  $note = if (Test-Path $sp) { Copy-Item $sp "$sp.bak" -Force; " (backup: $sp.bak)" } else { '' }
-  Write-Text $sp ($s | ConvertTo-Json -Depth 50)
-  Say "  set$note" Green
+  $changed = $false
+  if ($s.env.CLAUDE_CODE_SUBAGENT_MODEL -eq 'sonnet' -and $s.env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE -eq '1') { Say "  ok       subagents on sonnet (already)" Green }
+  else {
+    if ($s.env -isnot [Management.Automation.PSCustomObject]) { $s | Add-Member -Force env ([pscustomobject]@{}) }
+    $s.env | Add-Member -Force CLAUDE_CODE_SUBAGENT_MODEL 'sonnet'
+    $s.env | Add-Member -Force CLAUDE_CODE_SUBAGENT_MODEL_FORCE '1'
+    $changed = $true; Say "  set      subagents on sonnet" Green
+  }
+  if ($s.statusLine.command -eq $statusCmd) { Say "  ok       Claude usage for the status bar (already)" Green }
+  elseif ($s.statusLine) { Say "  skipped  Claude usage gauge: you already have a status line (kept as is)" Yellow }
+  else { $s | Add-Member -Force statusLine ([pscustomobject]@{ type = 'command'; command = $statusCmd }); $changed = $true; Say "  set      Claude usage for the status bar (local, no tokens)" Green }
+  if ($changed) {
+    New-Item -ItemType Directory -Force (Split-Path $sp) | Out-Null
+    if (Test-Path $sp) { Copy-Item $sp "$sp.bak" -Force; Say "           backup: $sp.bak" Gray }
+    Write-Text $sp ($s | ConvertTo-Json -Depth 50)
+  }
 }
 
 Say "`n== 6/7 Herdr: pane labels (worker name and tier) + conductor status bar" Cyan
