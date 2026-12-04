@@ -1,206 +1,224 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 760" width="1280" height="760" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 820" width="1280" height="820" role="img" aria-labelledby="title desc">
   <title id="title">How conductor works</title>
-  <desc id="desc">System-design diagram of the conductor skill: You talk to Opus 5.5 in its own Herdr tab, Opus spawns free workers via spawn.ps1 into coders and support tabs, workers use git worktrees and MCP tools and report via hc send, and Opus merges or drops changes via merge.ps1.</desc>
+  <desc id="desc">Five-step workflow of the conductor skill: you describe the job, Opus plans into .conductor/plan.md, free AI workers build in parallel in separate Herdr panes and git copies, each worker checks itself and reports one status line, and Opus reviews diffs and merges. Includes task-to-engine routing, the 3-try failure ladder ending with Claude Sonnet, and a cost color key.</desc>
 
   <defs>
-    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+    <marker id="arrow-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#8b949e"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
       <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#3b82f6"/>
     </marker>
-    <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
       <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#22c55e"/>
-    </marker>
-    <marker id="arrow-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#8b949e"/>
     </marker>
   </defs>
 
-  <style>
-    text {
-      font-family: Segoe UI, Inter, -apple-system, Helvetica, Arial, sans-serif;
-    }
-  </style>
+  <!-- Deep graphite background for GitHub light and dark modes -->
+  <rect x="0" y="0" width="1280" height="820" rx="16" fill="#0f1720"/>
 
-  <!-- Full-size deep graphite background for both GitHub light and dark modes -->
-  <rect x="0" y="0" width="1280" height="760" rx="16" fill="#0f1720"/>
+  <g font-family="Segoe UI, Inter, -apple-system, Helvetica, Arial, sans-serif">
+    <!-- 1. Title & Subtitle -->
+    <text x="32" y="56" font-size="24" font-weight="600" fill="#e6edf3">How conductor works</text>
+    <text x="32" y="84" font-size="15" fill="#8b949e"><tspan font-weight="500" fill="#60a5fa">Opus</tspan> plans and reviews. <tspan font-weight="500" fill="#22c55e">Free AI workers</tspan> write the code.</text>
 
-  <!-- Header -->
-  <text x="40" y="56" font-size="24" font-weight="700" fill="#e6edf3">How conductor works</text>
-  <text x="40" y="80" font-size="14" fill="#8b949e">Opus orchestrates in its own Herdr tab; free workers run in auto-tiled panes with isolated git worktrees</text>
+    <!-- 2. Horizontal row of 5 numbered step cards -->
+    <!-- Step 1: Neutral gray -->
+    <g>
+      <rect x="32" y="112" width="224" height="160" rx="12" fill="#161f2c" stroke="#30363d" stroke-width="1.5"/>
+      <rect x="48" y="128" width="24" height="24" rx="6" fill="#212a38" stroke="#30363d" stroke-width="1.5"/>
+      <text x="60" y="145" text-anchor="middle" font-size="13" font-weight="600" fill="#e6edf3">1</text>
+      <text x="240" y="145" text-anchor="end" font-size="13" fill="#8b949e">you</text>
+      <text x="48" y="176" font-size="14" font-weight="600" fill="#e6edf3">You describe the job</text>
+      <text x="48" y="204" font-size="13" fill="#8b949e">Chat with <tspan fill="#60a5fa">Opus</tspan> on the goal.</text>
+      <text x="48" y="224" font-size="13" fill="#8b949e">Big jobs can start from</text>
+      <text x="48" y="244" font-size="13" fill="#8b949e">an egm design doc.</text>
+    </g>
 
-  <!-- Column 1: You, optional egm review, Legend -->
-  <!-- You -->
-  <rect x="40" y="112" width="184" height="88" rx="8" fill="#161f2c" stroke="#3b82f6" stroke-width="1.5"/>
-  <text x="56" y="142" font-size="15" font-weight="600" fill="#e6edf3">You</text>
-  <text x="56" y="166" font-size="13" fill="#8b949e">prompt, decide,</text>
-  <text x="56" y="186" font-size="13" fill="#8b949e">approve final code</text>
+    <!-- Arrow 1 -> 2 -->
+    <path d="M 256 192 L 274 192" fill="none" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arrow-gray)"/>
 
-  <!-- egm design review (optional) -->
-  <rect x="40" y="216" width="184" height="80" rx="8" fill="#161f2c" stroke="#8b949e" stroke-width="1.5" stroke-dasharray="4 4"/>
-  <text x="56" y="244" font-size="14" font-weight="600" fill="#e6edf3">egm design review</text>
-  <text x="56" y="266" font-size="13" fill="#8b949e">optional · Sonnet</text>
-  <text x="56" y="284" font-size="13" fill="#8b949e">attached to Opus</text>
+    <!-- Step 2: Opus plans (blue accent) -->
+    <g>
+      <rect x="280" y="112" width="224" height="160" rx="12" fill="#161f2c" stroke="#3b82f6" stroke-width="1.5"/>
+      <rect x="296" y="128" width="24" height="24" rx="6" fill="#3b82f6" fill-opacity="0.16" stroke="#3b82f6" stroke-width="1.5"/>
+      <text x="308" y="145" text-anchor="middle" font-size="13" font-weight="600" fill="#60a5fa">2</text>
+      <text x="488" y="145" text-anchor="end" font-size="13" fill="#60a5fa">opus</text>
+      <text x="296" y="176" font-size="14" font-weight="600" fill="#e6edf3">Opus plans</text>
+      <text x="296" y="204" font-size="13" fill="#8b949e">Splits into small tasks</text>
+      <text x="296" y="224" font-size="13" fill="#8b949e">(about 3 files each).</text>
+      <text x="296" y="244" font-family="Cascadia Mono, Consolas, monospace" font-size="13" fill="#60a5fa">.conductor/plan.md</text>
+    </g>
 
-  <!-- Color Legend -->
-  <rect x="40" y="424" width="184" height="176" rx="8" fill="#161f2c" stroke="#2a3647" stroke-width="1.5"/>
-  <text x="56" y="452" font-size="14" font-weight="600" fill="#e6edf3">Color key</text>
+    <!-- Arrow 2 -> 3 -->
+    <path d="M 504 192 L 522 192" fill="none" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
 
-  <rect x="56" y="472" width="12" height="12" rx="3" fill="#3b82f6"/>
-  <text x="76" y="483" font-size="13" fill="#e6edf3">Opus / control path</text>
+    <!-- Step 3: Workers build in parallel (green accent) -->
+    <g>
+      <rect x="528" y="112" width="224" height="160" rx="12" fill="#161f2c" stroke="#22c55e" stroke-width="1.5"/>
+      <rect x="544" y="128" width="24" height="24" rx="6" fill="#22c55e" fill-opacity="0.16" stroke="#22c55e" stroke-width="1.5"/>
+      <text x="556" y="145" text-anchor="middle" font-size="13" font-weight="600" fill="#22c55e">3</text>
+      <text x="736" y="145" text-anchor="end" font-size="13" fill="#22c55e">workers</text>
+      <text x="544" y="176" font-size="14" font-weight="600" fill="#e6edf3">Workers build in parallel</text>
+      <text x="544" y="204" font-size="13" fill="#8b949e">Each gets a Herdr pane</text>
+      <text x="544" y="224" font-size="13" fill="#8b949e">and its own git copy, so</text>
+      <text x="544" y="244" font-size="13" fill="#8b949e">they never overwrite.</text>
+    </g>
 
-  <rect x="56" y="504" width="12" height="12" rx="3" fill="#22c55e"/>
-  <text x="76" y="515" font-size="13" fill="#e6edf3">Free workers ($0)</text>
+    <!-- Arrow 3 -> 4 -->
+    <path d="M 752 192 L 770 192" fill="none" stroke="#22c55e" stroke-width="1.5" marker-end="url(#arrow-green)"/>
 
-  <rect x="56" y="536" width="12" height="12" rx="3" fill="#f59e0b"/>
-  <text x="76" y="547" font-size="13" fill="#e6edf3">Claude last resort</text>
+    <!-- Step 4: Each worker checks itself (green accent) -->
+    <g>
+      <rect x="776" y="112" width="224" height="160" rx="12" fill="#161f2c" stroke="#22c55e" stroke-width="1.5"/>
+      <rect x="792" y="128" width="24" height="24" rx="6" fill="#22c55e" fill-opacity="0.16" stroke="#22c55e" stroke-width="1.5"/>
+      <text x="804" y="145" text-anchor="middle" font-size="13" font-weight="600" fill="#22c55e">4</text>
+      <text x="984" y="145" text-anchor="end" font-size="13" fill="#22c55e">verify</text>
+      <text x="792" y="176" font-size="14" font-weight="600" fill="#e6edf3">Each worker checks itself</text>
+      <text x="792" y="204" font-size="13" fill="#8b949e">Runs the task check and</text>
+      <text x="792" y="224" font-size="13" fill="#8b949e">reports one status line:</text>
+      <text x="792" y="244" font-family="Cascadia Mono, Consolas, monospace" font-size="13" fill="#22c55e">done / blocked / failed</text>
+    </g>
 
-  <rect x="56" y="568" width="12" height="12" rx="3" fill="#8b949e"/>
-  <text x="76" y="579" font-size="13" fill="#e6edf3">git / hc / infra</text>
+    <!-- Arrow 4 -> 5 -->
+    <path d="M 1000 192 L 1018 192" fill="none" stroke="#22c55e" stroke-width="1.5" marker-end="url(#arrow-green)"/>
 
-  <!-- Column 2: Opus 5.5 (orchestrator) + merge.ps1 + your branch / drop -->
-  <!-- Opus 5.5 -->
-  <rect x="264" y="112" width="240" height="184" rx="8" fill="#161f2c" stroke="#3b82f6" stroke-width="1.5"/>
-  <text x="280" y="140" font-size="15" font-weight="600" fill="#e6edf3">Opus 5.5 (orchestrator)</text>
-  <rect x="280" y="152" width="112" height="24" rx="6" fill="#3b82f6" fill-opacity="0.14"/>
-  <text x="336" y="169" text-anchor="middle" font-size="13" fill="#3b82f6">own Herdr tab</text>
-  <text x="280" y="200" font-size="13" fill="#8b949e">• brainstorm &amp; plan</text>
-  <text x="280" y="222" font-size="13" fill="#8b949e">• route tasks to tiers</text>
-  <text x="280" y="244" font-size="13" fill="#8b949e">• review diffs &amp; checks</text>
-  <text x="280" y="266" font-size="13" fill="#8b949e">• merge or drop results</text>
+    <!-- Step 5: Opus reviews and merges (blue accent) -->
+    <g>
+      <rect x="1024" y="112" width="224" height="160" rx="12" fill="#161f2c" stroke="#3b82f6" stroke-width="1.5"/>
+      <rect x="1040" y="128" width="24" height="24" rx="6" fill="#3b82f6" fill-opacity="0.16" stroke="#3b82f6" stroke-width="1.5"/>
+      <text x="1052" y="145" text-anchor="middle" font-size="13" font-weight="600" fill="#60a5fa">5</text>
+      <text x="1232" y="145" text-anchor="end" font-size="13" fill="#60a5fa">opus</text>
+      <text x="1040" y="176" font-size="14" font-weight="600" fill="#e6edf3">Opus reviews and merges</text>
+      <text x="1040" y="204" font-size="13" fill="#8b949e">Runs check, reads diff,</text>
+      <text x="1040" y="224" font-size="13" fill="#8b949e">merges to your branch.</text>
+      <text x="1040" y="244" font-size="13" fill="#8b949e">1-line reports only: cheap.</text>
+    </g>
 
-  <!-- merge.ps1 -->
-  <rect x="264" y="376" width="240" height="96" rx="8" fill="#161f2c" stroke="#3b82f6" stroke-width="1.5"/>
-  <text x="280" y="406" font-size="15" font-weight="600" fill="#e6edf3">merge.ps1</text>
-  <text x="280" y="430" font-size="13" fill="#8b949e">commits worktree &amp; merges</text>
-  <text x="280" y="452" font-size="13" fill="#8b949e">refuses conflicts cleanly</text>
+    <!-- 3. Two panels side by side -->
+    <!-- LEFT: Who gets which task -->
+    <g>
+      <rect x="32" y="304" width="688" height="376" rx="12" fill="#161f2c" stroke="#30363d" stroke-width="1.5"/>
+      <text x="56" y="338" font-size="16" font-weight="600" fill="#e6edf3">Who gets which task</text>
 
-  <!-- your branch -->
-  <rect x="264" y="520" width="112" height="80" rx="8" fill="#161f2c" stroke="#3b82f6" stroke-width="1.5"/>
-  <text x="320" y="554" text-anchor="middle" font-size="14" font-weight="600" fill="#e6edf3">your branch</text>
-  <text x="320" y="578" text-anchor="middle" font-size="13" fill="#3b82f6">accept</text>
+      <!-- Table header -->
+      <text x="56" y="372" font-size="13" font-weight="500" fill="#8b949e">Task type</text>
+      <text x="248" y="372" font-size="13" font-weight="500" fill="#8b949e">Engine A</text>
+      <text x="464" y="372" font-size="13" font-weight="500" fill="#8b949e">Engine B</text>
+      <line x1="56" y1="384" x2="696" y2="384" stroke="#30363d" stroke-width="1.5"/>
 
-  <!-- drop -->
-  <rect x="392" y="520" width="112" height="80" rx="8" fill="#161f2c" stroke="#8b949e" stroke-width="1.5"/>
-  <text x="448" y="554" text-anchor="middle" font-size="14" font-weight="600" fill="#e6edf3">drop</text>
-  <text x="448" y="578" text-anchor="middle" font-size="13" fill="#8b949e">-Drop</text>
+      <!-- Row 1 -->
+      <text x="56" y="409" font-size="13" font-weight="500" fill="#e6edf3">very complex</text>
+      <circle cx="252" cy="404" r="4" fill="#22c55e"/>
+      <text x="264" y="409" font-size="13" fill="#e6edf3">agy xhigh</text>
+      <text x="464" y="409" font-size="13" fill="#8b949e">pinned to A</text>
+      <line x1="56" y1="424" x2="696" y2="424" stroke="#242e3d" stroke-width="1.5"/>
 
-  <!-- Column 3: spawn.ps1 + Engines -->
-  <!-- spawn.ps1 -->
-  <rect x="544" y="112" width="272" height="184" rx="8" fill="#161f2c" stroke="#3b82f6" stroke-width="1.5"/>
-  <text x="560" y="140" font-size="15" font-weight="600" fill="#e6edf3">spawn.ps1</text>
-  <rect x="672" y="122" width="128" height="24" rx="6" fill="#3b82f6" fill-opacity="0.14"/>
-  <text x="736" y="139" text-anchor="middle" font-size="13" fill="#3b82f6">free-tier allow-list</text>
-  <text x="560" y="176" font-size="13" fill="#8b949e">• allow-list of free tiers ($0)</text>
-  <text x="560" y="200" font-size="13" fill="#8b949e">• picks coders or support tab</text>
-  <text x="560" y="224" font-size="13" fill="#8b949e">• auto-tiles panes into grid</text>
-  <text x="560" y="248" font-size="13" fill="#8b949e">• answers folder-trust prompts</text>
-  <text x="560" y="272" font-size="13" fill="#8b949e">• refuses paid &amp; Opus tiers</text>
+      <!-- Row 2 -->
+      <text x="56" y="449" font-size="13" font-weight="500" fill="#e6edf3">normal feature</text>
+      <circle cx="252" cy="444" r="4" fill="#22c55e"/>
+      <text x="264" y="449" font-size="13" fill="#e6edf3">agy high</text>
+      <circle cx="468" cy="444" r="4" fill="#22c55e"/>
+      <text x="480" y="449" font-size="13" fill="#e6edf3">OpenCode DeepSeek</text>
+      <line x1="56" y1="464" x2="696" y2="464" stroke="#242e3d" stroke-width="1.5"/>
 
-  <!-- Engines feeding workers -->
-  <rect x="544" y="376" width="272" height="224" rx="8" fill="#161f2c" stroke="#2a3647" stroke-width="1.5"/>
-  <text x="560" y="404" font-size="15" font-weight="600" fill="#e6edf3">Engines feeding workers</text>
-  <text x="560" y="424" font-size="13" fill="#8b949e">load-balanced; escalates on failure</text>
+      <!-- Row 3 -->
+      <text x="56" y="489" font-size="13" font-weight="500" fill="#e6edf3">easy code, tests</text>
+      <circle cx="252" cy="484" r="4" fill="#22c55e"/>
+      <text x="264" y="489" font-size="13" fill="#e6edf3">OpenCode DeepSeek</text>
+      <circle cx="468" cy="484" r="4" fill="#22c55e"/>
+      <text x="480" y="489" font-size="13" fill="#e6edf3">agy medium</text>
+      <line x1="56" y1="504" x2="696" y2="504" stroke="#242e3d" stroke-width="1.5"/>
 
-  <rect x="560" y="440" width="240" height="32" rx="6" fill="#22c55e" fill-opacity="0.10" stroke="#22c55e" stroke-width="1.5"/>
-  <circle cx="576" cy="456" r="4" fill="#22c55e"/>
-  <text x="588" y="461" font-size="13" fill="#e6edf3">agy · Gemini Hydrogen</text>
+      <!-- Row 4 -->
+      <text x="56" y="529" font-size="13" font-weight="500" fill="#e6edf3">debugging</text>
+      <circle cx="252" cy="524" r="4" fill="#22c55e"/>
+      <text x="264" y="529" font-size="13" fill="#e6edf3">OpenCode DeepSeek</text>
+      <circle cx="468" cy="524" r="4" fill="#22c55e"/>
+      <text x="480" y="529" font-size="13" fill="#e6edf3">agy high</text>
+      <line x1="56" y1="544" x2="696" y2="544" stroke="#242e3d" stroke-width="1.5"/>
 
-  <rect x="560" y="480" width="240" height="32" rx="6" fill="#22c55e" fill-opacity="0.10" stroke="#22c55e" stroke-width="1.5"/>
-  <circle cx="576" cy="496" r="4" fill="#22c55e"/>
-  <text x="588" y="501" font-size="13" fill="#e6edf3">OpenCode Zen free</text>
+      <!-- Row 5 -->
+      <text x="56" y="569" font-size="13" font-weight="500" fill="#e6edf3">research, crawling</text>
+      <circle cx="252" cy="564" r="4" fill="#22c55e"/>
+      <text x="264" y="569" font-size="13" fill="#e6edf3">OpenCode HY</text>
+      <circle cx="468" cy="564" r="4" fill="#22c55e"/>
+      <text x="480" y="569" font-size="13" fill="#e6edf3">agy medium</text>
+      <line x1="56" y1="584" x2="696" y2="584" stroke="#242e3d" stroke-width="1.5"/>
 
-  <rect x="560" y="520" width="240" height="32" rx="6" fill="#22c55e" fill-opacity="0.10" stroke="#22c55e" stroke-width="1.5"/>
-  <circle cx="576" cy="536" r="4" fill="#22c55e"/>
-  <text x="588" y="541" font-size="13" fill="#e6edf3">OpenRouter :free</text>
+      <!-- Row 6 -->
+      <text x="56" y="609" font-size="13" font-weight="500" fill="#e6edf3">docs, renames</text>
+      <circle cx="252" cy="604" r="4" fill="#22c55e"/>
+      <text x="264" y="609" font-size="13" fill="#e6edf3">OpenCode MiMo</text>
+      <circle cx="468" cy="604" r="4" fill="#22c55e"/>
+      <text x="480" y="609" font-size="13" fill="#e6edf3">OpenRouter light</text>
+      <line x1="56" y1="624" x2="696" y2="624" stroke="#30363d" stroke-width="1.5"/>
 
-  <rect x="560" y="560" width="240" height="32" rx="6" fill="#f59e0b" fill-opacity="0.12" stroke="#f59e0b" stroke-width="1.5"/>
-  <circle cx="576" cy="576" r="4" fill="#f59e0b"/>
-  <text x="588" y="581" font-size="13" fill="#e6edf3">Claude Haiku/Sonnet · last resort</text>
+      <!-- Footer -->
+      <text x="56" y="656" font-size="13" fill="#8b949e"><tspan font-weight="500" fill="#60a5fa">Opus</tspan> picks whichever engine of the pair is less busy.</text>
+    </g>
 
-  <!-- Column 4: Herdr worker tabs + git worktree + MCP tools -->
-  <!-- Herdr worker tabs container -->
-  <rect x="864" y="112" width="376" height="232" rx="8" fill="#131b26" stroke="#8b949e" stroke-width="1.5"/>
-  <text x="880" y="136" font-size="14" font-weight="600" fill="#8b949e">Herdr worker tabs</text>
+    <!-- RIGHT: If a task fails (vertical 3-rung ladder + stop) -->
+    <g>
+      <rect x="744" y="304" width="504" height="376" rx="12" fill="#161f2c" stroke="#30363d" stroke-width="1.5"/>
+      <text x="768" y="338" font-size="16" font-weight="600" fill="#e6edf3">If a task fails</text>
 
-  <!-- coders tabs -->
-  <rect x="880" y="152" width="344" height="84" rx="8" fill="#161f2c" stroke="#22c55e" stroke-width="1.5"/>
-  <text x="896" y="178" font-size="15" font-weight="600" fill="#e6edf3">coders tabs</text>
-  <rect x="1136" y="160" width="72" height="24" rx="6" fill="#22c55e" fill-opacity="0.14"/>
-  <text x="1172" y="177" text-anchor="middle" font-size="13" fill="#22c55e">8 / tab</text>
-  <text x="896" y="202" font-size="13" fill="#e6edf3">code-* workers</text>
-  <text x="896" y="222" font-size="13" fill="#8b949e">coders 2, coders 3... open as needed</text>
+      <!-- Rung 1: Free engine -->
+      <rect x="768" y="360" width="456" height="56" rx="8" fill="#131b26" stroke="#22c55e" stroke-width="1.5"/>
+      <circle cx="786" cy="388" r="4" fill="#22c55e"/>
+      <text x="800" y="384" font-size="14" font-weight="600" fill="#e6edf3"><tspan fill="#22c55e">Try 1:</tspan> the engine from the table</text>
+      <text x="800" y="404" font-size="13" fill="#8b949e">Free tier matched to the task type</text>
 
-  <!-- support tab -->
-  <rect x="880" y="248" width="344" height="80" rx="8" fill="#161f2c" stroke="#22c55e" stroke-width="1.5"/>
-  <text x="896" y="274" font-size="15" font-weight="600" fill="#e6edf3">support tab</text>
-  <rect x="1136" y="256" width="72" height="24" rx="6" fill="#22c55e" fill-opacity="0.14"/>
-  <text x="1172" y="273" text-anchor="middle" font-size="13" fill="#22c55e">no cap</text>
-  <text x="896" y="298" font-size="13" fill="#e6edf3">test- · dbg- · web- · sh- · misc-</text>
-  <text x="896" y="318" font-size="13" fill="#8b949e">workers close themselves on done</text>
+      <!-- Arrow 1 -> 2 -->
+      <path d="M 996 416 L 996 434" fill="none" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arrow-gray)"/>
 
-  <!-- own git worktree -->
-  <rect x="864" y="456" width="184" height="144" rx="8" fill="#161f2c" stroke="#8b949e" stroke-width="1.5"/>
-  <text x="880" y="484" font-size="15" font-weight="600" fill="#e6edf3">own git worktree</text>
-  <text x="880" y="512" font-size="13" fill="#e6edf3">.conductor/wt/&lt;task&gt;</text>
-  <text x="880" y="540" font-size="13" fill="#8b949e">isolated copy per worker</text>
-  <text x="880" y="564" font-size="13" fill="#8b949e">shares node_modules</text>
-  <text x="880" y="582" font-size="13" fill="#8b949e">and .venv</text>
+      <!-- Rung 2: Other free engine -->
+      <rect x="768" y="440" width="456" height="56" rx="8" fill="#131b26" stroke="#22c55e" stroke-width="1.5"/>
+      <circle cx="786" cy="468" r="4" fill="#22c55e"/>
+      <text x="800" y="464" font-size="14" font-weight="600" fill="#e6edf3"><tspan fill="#22c55e">Try 2:</tspan> the other free engine, one level stronger</text>
+      <text x="800" y="484" font-size="13" fill="#8b949e">Fresh model avoids repeating the same mistake</text>
 
-  <!-- MCP tools -->
-  <rect x="1064" y="456" width="176" height="144" rx="8" fill="#161f2c" stroke="#8b949e" stroke-width="1.5"/>
-  <text x="1080" y="484" font-size="15" font-weight="600" fill="#e6edf3">MCP tools</text>
-  <text x="1080" y="508" font-size="13" fill="#8b949e">workers only</text>
-  <text x="1080" y="540" font-size="13" fill="#e6edf3">• Context7 docs</text>
-  <text x="1080" y="568" font-size="13" fill="#e6edf3">• Playwright browser</text>
+      <!-- Arrow 2 -> 3 -->
+      <path d="M 996 496 L 996 514" fill="none" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arrow-gray)"/>
 
-  <!-- Arrows -->
-  <!-- You -> Opus -->
-  <path d="M 224 152 L 260 152" fill="none" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
+      <!-- Rung 3: Claude Sonnet (amber accent) -->
+      <rect x="768" y="520" width="456" height="56" rx="8" fill="#f59e0b" fill-opacity="0.08" stroke="#f59e0b" stroke-width="1.5"/>
+      <circle cx="786" cy="548" r="4" fill="#f59e0b"/>
+      <text x="800" y="544" font-size="14" font-weight="600" fill="#e6edf3"><tspan fill="#f59e0b">Try 3:</tspan> Claude Sonnet (last resort)</text>
+      <text x="800" y="564" font-size="13" fill="#8b949e">Uses your Claude plan only after 2 free tries fail</text>
 
-  <!-- egm <-> Opus -->
-  <path d="M 224 256 L 262 256" fill="none" stroke="#8b949e" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <!-- Arrow 3 -> 4 -->
+      <path d="M 996 576 L 996 594" fill="none" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arrow-gray)"/>
 
-  <!-- Opus -> spawn.ps1 -->
-  <path d="M 504 184 L 540 184" fill="none" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
+      <!-- Stop: Opus re-plans -->
+      <rect x="768" y="600" width="456" height="56" rx="8" fill="#131b26" stroke="#30363d" stroke-width="1.5"/>
+      <circle cx="786" cy="628" r="4" fill="#3b82f6"/>
+      <text x="800" y="624" font-size="14" font-weight="600" fill="#e6edf3">Still failing: <tspan fill="#60a5fa">Opus</tspan> re-plans with you</text>
+      <text x="800" y="644" font-size="13" fill="#8b949e">Splits or rewrites the task instead of looping</text>
+    </g>
 
-  <!-- spawn.ps1 -> coders tabs & support tab -->
-  <path d="M 816 184 L 876 184" fill="none" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
-  <path d="M 840 184 L 840 288 L 876 288" fill="none" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
+    <!-- 4. Bottom strip: Color = who pays -->
+    <g>
+      <rect x="32" y="704" width="1216" height="88" rx="12" fill="#161f2c" stroke="#30363d" stroke-width="1.5"/>
+      <text x="56" y="753" font-size="14" font-weight="600" fill="#e6edf3">Color = who pays</text>
 
-  <!-- Engines -> Herdr worker tabs -->
-  <path d="M 816 416 L 888 416 L 888 348" fill="none" stroke="#22c55e" stroke-width="1.5" marker-end="url(#arrow-green)"/>
+      <!-- Green chip -->
+      <rect x="216" y="720" width="328" height="56" rx="8" fill="#22c55e" fill-opacity="0.08" stroke="#22c55e" stroke-width="1.5"/>
+      <circle cx="234" cy="748" r="5" fill="#22c55e"/>
+      <text x="250" y="743" font-size="13" fill="#e6edf3"><tspan font-weight="600" fill="#22c55e">Free:</tspan> agy (Gemini), OpenCode free</text>
+      <text x="250" y="763" font-size="13" fill="#e6edf3">models, OpenRouter free models</text>
 
-  <!-- Herdr worker tabs -> Opus (hc send dashed arrow) -->
-  <path d="M 864 328 L 524 328 L 524 264 L 508 264" fill="none" stroke="#8b949e" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#arrow-gray)"/>
-  <rect x="552" y="316" width="288" height="24" rx="4" fill="#0f1720"/>
-  <text x="696" y="332" text-anchor="middle" font-size="13" fill="#e6edf3">hc send: STATUS done / blocked / failed</text>
+      <!-- Blue chip -->
+      <rect x="560" y="720" width="328" height="56" rx="8" fill="#3b82f6" fill-opacity="0.08" stroke="#3b82f6" stroke-width="1.5"/>
+      <circle cx="578" cy="748" r="5" fill="#3b82f6"/>
+      <text x="594" y="743" font-size="13" fill="#e6edf3"><tspan font-weight="600" fill="#60a5fa">Your Claude plan:</tspan> Opus</text>
+      <text x="594" y="763" font-size="13" fill="#e6edf3">(planning and review only)</text>
 
-  <!-- Herdr worker tabs -> own git worktree & MCP tools -->
-  <path d="M 956 344 L 956 452" fill="none" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arrow-gray)"/>
-  <path d="M 1152 344 L 1152 452" fill="none" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arrow-gray)"/>
-
-  <!-- Opus -> merge.ps1 -->
-  <path d="M 384 296 L 384 372" fill="none" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
-  <rect x="328" y="324" width="112" height="24" rx="4" fill="#0f1720"/>
-  <text x="384" y="340" text-anchor="middle" font-size="13" fill="#8b949e">review &amp; check</text>
-
-  <!-- merge.ps1 -> your branch / drop -->
-  <path d="M 320 472 L 320 516" fill="none" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
-  <path d="M 448 472 L 448 516" fill="none" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arrow-gray)"/>
-
-  <!-- Bottom: status bar -->
-  <rect x="40" y="648" width="1200" height="64" rx="8" fill="#161f2c" stroke="#8b949e" stroke-width="1.5"/>
-  <text x="56" y="685" font-size="14" font-weight="600" fill="#e6edf3">status bar</text>
-  <text x="144" y="685" font-size="13" fill="#8b949e">Herdr footer:</text>
-
-  <rect x="256" y="664" width="208" height="32" rx="6" fill="#131b26" stroke="#2a3647" stroke-width="1.5"/>
-  <text x="360" y="685" text-anchor="middle" font-size="13" fill="#e6edf3">workers per tab</text>
-
-  <rect x="488" y="664" width="208" height="32" rx="6" fill="#131b26" stroke="#2a3647" stroke-width="1.5"/>
-  <text x="592" y="685" text-anchor="middle" font-size="13" fill="#e6edf3">need-you count</text>
-
-  <rect x="720" y="664" width="208" height="32" rx="6" fill="#131b26" stroke="#2a3647" stroke-width="1.5"/>
-  <text x="824" y="685" text-anchor="middle" font-size="13" fill="#e6edf3">agy quota</text>
-
-  <rect x="952" y="664" width="256" height="32" rx="6" fill="#131b26" stroke="#2a3647" stroke-width="1.5"/>
-  <text x="1080" y="685" text-anchor="middle" font-size="13" fill="#e6edf3">OpenRouter left today</text>
+      <!-- Amber chip -->
+      <rect x="904" y="720" width="328" height="56" rx="8" fill="#f59e0b" fill-opacity="0.08" stroke="#f59e0b" stroke-width="1.5"/>
+      <circle cx="922" cy="748" r="5" fill="#f59e0b"/>
+      <text x="938" y="743" font-size="13" fill="#e6edf3"><tspan font-weight="600" fill="#f59e0b">Your Claude plan:</tspan> Claude workers,</text>
+      <text x="938" y="763" font-size="13" fill="#e6edf3">only after 2 free tries fail</text>
+    </g>
+  </g>
 </svg>
