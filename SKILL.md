@@ -80,7 +80,7 @@ Worker rules and the report format come from `worker.md` automatically. You writ
 - hc notifies you itself when a worker is blocked, errors or exits. Then run `hc read <name> --lines 0`.
   - **Folder trust** prompt: spawn.ps1 answers it for the worker's own folder (its worktree, or the project folder), so a "blocked (permission)" right after spawning clears by itself within seconds. If a worker is still stuck on it, check `hc read <name> --lines 0`: accept only if it names the project or its `.conductor\wt\` path (agy: `hc keys <name> enter`; claude: `hc keys <name> down`, then `hc keys <name> enter`).
   - Anything else: show the user and ask.
-- **Stuck:** a worker with no file changes and no report after ~5 minutes on a small task (some free models hang). Check `hc read <name> --lines 20`. If it shows `Rate limit` / `free-models-per-day` / a usage limit, re-spawn on the pair's other engine and skip that family for the day (routing.md, Quotas). Otherwise kill it and treat it as a failure (the ladder). Note the failure in `observed.md`.
+- **Stuck:** a worker with no file changes and no report after ~5 minutes on a small task (some free models hang). Check `hc read <name> --lines 20`. If it shows `Rate limit` / `free-models-per-day` / `FreeUsageLimitError` (OpenCode Zen's daily cap) / a usage limit, re-spawn on the pair's other engine and skip that family for the day (routing.md, Quotas). Otherwise kill it and treat it as a failure (the ladder). Note the failure in `observed.md`.
 
 ## 6. Review every report yourself
 
