@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Repository reorganized: scripts in `scripts/`, Opus and worker rules in `reference/`, community files in `.github/`. Only the README, license, changelog, `SKILL.md` and `setup.ps1` stay at the top level; the install line is unchanged.
 - Opus's tab is Opus-only; workers go to category tabs.
 - Coders tabs are capped at 8 panes; new tabs open as needed. Support is uncapped.
 - The install line uses Windows' own `tar.exe`, since Git's GNU tar cannot read `C:` paths.

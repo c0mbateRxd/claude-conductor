@@ -27,7 +27,7 @@
 
 - **Isolated worktrees:** each agent edits its own git worktree in `.conductor/wt/<task>` (sharing `node_modules`, `.venv`, and `venv`), so parallel workers never overwrite each other.
 - **Reviewed merges:** Opus re-runs every check and merges accepted worktrees with `merge.ps1` (or drops them with `-Drop`); conflicts leave your branch untouched.
-- **Retry ladder:** failed tasks move to the other free engine one level stronger, with Claude Sonnet only as the last resort; see [routing.md](routing.md).
+- **Retry ladder:** failed tasks move to the other free engine one level stronger, with Claude Sonnet only as the last resort; see [routing.md](reference/routing.md).
 
 ## What you see
 
@@ -46,7 +46,7 @@ Tabs open as needed, and each one tiles into an even grid:
 - **Organised, labelled tabs:** panes show `<name> · <tier>` (for example `code-auth · agy-high`) and Opus reads `opus · orchestrator`. Tabs open without switching your view and disappear when empty.
 - **Worktree isolation:** each worker edits `.conductor/wt/<task>` with shared `node_modules`, `.venv`, and `venv`; `merge.ps1` merges clean diffs and refuses conflicts without touching your branch.
 - **Self-closing workers:** workers close when they report `done`, while blocked or failed workers stay open for Opus. Plain terminals (`-Tier shell`) close when their command ends.
-- **Engine load balancing:** very complex code goes to `agy-xhigh`; other task types pair `agy` and `OpenCode` (plus `OpenRouter` at 1000/day) and escalate per [routing.md](routing.md) up to Claude Sonnet.
+- **Engine load balancing:** very complex code goes to `agy-xhigh`; other task types pair `agy` and `OpenCode` (plus `OpenRouter` at 1000/day) and escalate per [routing.md](reference/routing.md) up to Claude Sonnet.
 - **$0 by design:** `spawn.ps1` enforces a fixed tier allow-list and refuses paid models and Opus/Fable workers.
 - **Token-lean:** workers report in one line with `hc send`; Opus reads that plus the git diff, never worker transcripts, and waiting costs nothing.
 - **Less hallucination:** small tasks specify exact files and a `Check` command that Opus re-runs itself; diffs over ~50 lines or touching auth, data, money, or deletes also get a `ponytail-review` pass.
@@ -85,7 +85,7 @@ It downloads conductor and runs `setup.ps1`, which installs whatever is missing 
 Then `setup.ps1` configures the environment:
 - Installs **ponytail**, **unslop**, and **elephant-goldfish** into Claude Code, imports them into `agy`, and adds ponytail and unslop to OpenCode.
 - Adds the free **Context7** docs MCP (`https://mcp.context7.com/mcp`) to `agy` and OpenCode, and passes it per launch (`worker-mcp.json`) to Claude workers (never added to your own Claude/Opus).
-- Optionally saves your OpenRouter key for the daily limit check (Enter to skip). Paste the same key given to OpenCode's `/connect`. To add or update it later, copy the key and run `powershell -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%\.claude\skills\conductor\openrouter-check.ps1" -SetKey` in cmd (use `$HOME` in PowerShell).
+- Optionally saves your OpenRouter key for the daily limit check (Enter to skip). Paste the same key given to OpenCode's `/connect`. To add or update it later, copy the key and run `powershell -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%\.claude\skills\conductor\scripts\openrouter-check.ps1" -SetKey` in cmd (use `$HOME` in PowerShell).
 - Sets `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` (`CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`), backing up `settings.json` first and skipping invalid JSON.
 - **Optional:** if Node.js 20+ and Edge or Chrome are installed, adds headless **Playwright** browser tools to `agy`. Without Node it is skipped and setup never installs Node.
 - Adds the **status bar** (`conductor-status`) and pane labels (`conductor-pane` inside a cloned `conductor` layout; cloned layouts do not receive Herdr's future layout updates). Undo anytime with `herdr-app do layout.switch --name main`.
@@ -176,10 +176,10 @@ Progress bars turn **amber** under 50% remaining and **red** under 20%. Hover ov
 
 ## Configuration
 
-- **Models:** edit the tier table in `spawn.ps1` and the matching table in `routing.md`. Many free models cannot call tools, so test one first with `opencode run -m opencode/<id>-free --auto "create ok.txt"` (or `openrouter/<id>:free`).
-- **Coder tab size:** change `$CoderCap` at the top of `spawn.ps1`.
-- **Routing:** edit `routing.md`. Claude records which tiers pass or fail in a local, git-ignored `observed.md`.
-- **Worker rules:** edit `worker.md`.
+- **Models:** edit the tier table in `scripts/spawn.ps1` and the matching table in `reference/routing.md`. Many free models cannot call tools, so test one first with `opencode run -m opencode/<id>-free --auto "create ok.txt"` (or `openrouter/<id>:free`).
+- **Coder tab size:** change `$CoderCap` at the top of `scripts/spawn.ps1`.
+- **Routing:** edit `reference/routing.md`. Claude records which tiers pass or fail in a local, git-ignored `reference/observed.md`.
+- **Worker rules:** edit `reference/worker.md`.
 
 ## FAQ
 
@@ -189,7 +189,7 @@ You are running it in PowerShell, where `%USERPROFILE%` does not expand. Run it 
 
 **The status bar says OpenRouter: no key**
 
-Copy your OpenRouter key to the clipboard and run `powershell -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%\.claude\skills\conductor\openrouter-check.ps1" -SetKey` in cmd (in PowerShell, use `$HOME` instead of `%USERPROFILE%`).
+Copy your OpenRouter key to the clipboard and run `powershell -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%\.claude\skills\conductor\scripts\openrouter-check.ps1" -SetKey` in cmd (in PowerShell, use `$HOME` instead of `%USERPROFILE%`).
 
 **A worker shows blocked (permission) right after spawning**
 
@@ -209,26 +209,24 @@ No. `spawn.ps1` refuses Opus and Fable tiers, and setup sets Claude Code setting
 
 ## Project layout
 
-<details>
-<summary>Files</summary>
-
-| file | what |
-|---|---|
-| `SKILL.md` | the orchestrator workflow Claude follows |
-| `routing.md` | which tier for which task, fallbacks, free limits |
-| `worker.md` | rules every worker reads first (report, then close yourself) |
-| `worker-mcp.json` | the Context7 MCP config passed to Claude workers only |
-| `spawn.ps1` | starts a worker with `hc`, picks its tab, tiles and labels its pane (`-SelfTest` checks the math) |
-| `merge.ps1` | accepts a worker's worktree (commit + merge) or drops it with `-Drop` |
-| `herdr/conductor-status/` | the status bar mod for Herdr |
-| `setup.ps1` | installs and sets up everything (Windows PowerShell 5.1, no Node), safe to re-run |
-| `openrouter-check.ps1` | prints your OpenRouter free daily limit (50 or 1000) and how many requests are left today |
-| `CONTRIBUTING.md` | contribution guidelines |
-| `SECURITY.md` | security policy |
-| `CHANGELOG.md` | release history |
-| `.github/` | GitHub workflows and templates |
-
-</details>
+```
+claude-conductor/
+├── SKILL.md                 the orchestrator workflow Claude follows
+├── setup.ps1                installs and configures everything; safe to re-run
+├── scripts/
+│   ├── spawn.ps1            starts a worker: picks its tab, tiles and labels its pane (-SelfTest checks the math)
+│   ├── merge.ps1            accepts a worker's copy (commit + merge) or drops it (-Drop)
+│   ├── openrouter-check.ps1 OpenRouter free limit and requests left; -SetKey saves your key
+│   └── worker-mcp.json      Context7 docs tool, passed to Claude workers only
+├── reference/
+│   ├── routing.md           which engine gets which task, the retry ladder, free limits
+│   └── worker.md            rules every worker reads first
+├── herdr/conductor-status/  the Herdr status bar mod
+├── assets/                  README images
+├── .github/                 contributing, security, code of conduct, issue and PR templates
+├── CHANGELOG.md
+└── LICENSE
+```
 
 ## Known limits
 
@@ -247,11 +245,11 @@ No. `spawn.ps1` refuses Opus and Fable tiers, and setup sets Claude Code setting
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Please follow the [code of conduct](CODE_OF_CONDUCT.md).
+See [CONTRIBUTING.md](.github/CONTRIBUTING.md). Please follow the [code of conduct](.github/CODE_OF_CONDUCT.md).
 
 ## Security
 
-See [SECURITY.md](SECURITY.md).
+See [SECURITY.md](.github/SECURITY.md).
 
 ## License
 

@@ -187,14 +187,14 @@ Say "`n== 7/7 OpenRouter free limit (optional: 50/day, or 1000/day once 10 credi
 $kf = Join-Path $HOME '.config/conductor/openrouter.key'
 if (-not (Test-Path $kf) -and -not $env:OPENROUTER_API_KEY -and -not [Console]::IsInputRedirected) {
   Say '  Paste your OpenRouter key so conductor can check your daily free limit (Enter to skip):'
-  powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'openrouter-check.ps1') -SetKey | ForEach-Object { Say "  $_" Green }
+  powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'scripts/openrouter-check.ps1') -SetKey | ForEach-Object { Say "  $_" Green }
 }
 else {
-  powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'openrouter-check.ps1') | ForEach-Object { Say "  $_" Green }
+  powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'scripts/openrouter-check.ps1') | ForEach-Object { Say "  $_" Green }
 }
 
 Say "`n== Self-test" Cyan
-powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'spawn.ps1') -SelfTest
+powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'scripts/spawn.ps1') -SelfTest
 
 if ($missing) { Say "`nNot installed: $($missing -join ', '). Fix the errors above and run setup again." Yellow }
 Say "`nNext: log in once to claude and agy if you haven't, open the Herdr app, and run this setup again." Cyan

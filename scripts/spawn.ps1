@@ -106,7 +106,7 @@ if ($wt) {
   Copy-Item $task $copy -Force; $task = Join-Path $copy "$Name.md"
   $results = Join-Path $workDir '.conductor/results'; New-Item -ItemType Directory -Force $results | Out-Null
 }
-$msg = "You are worker '$Name'; the orchestrator's hc address is $env:HC_TERMINAL_ID. Your working folder is ${workDir}: create and edit files only inside it. Read the rules in $(Join-Path $PSScriptRoot 'worker.md'), then do the task in $task. Write any results file to $results."
+$msg = "You are worker '$Name'; the orchestrator's hc address is $env:HC_TERMINAL_ID. Your working folder is ${workDir}: create and edit files only inside it. Read the rules in $(Join-Path (Split-Path $PSScriptRoot) 'reference\worker.md'), then do the task in $task. Write any results file to $results."
 
 # The tier table is the free-only allow-list: nothing outside it can start. Never add paid models.
 function OC($m) {
@@ -125,7 +125,7 @@ $argv = switch -regex ($Tier) {
   '^zen-hy$' { OC 'opencode/hy4-flash-free' }
   '^oc$' { OC $Model }
   '^shell$' { if (-not $Command) { throw '-Tier shell needs -Command' }; 'powershell', '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Command)) }  # encoded: quotes survive; pane closes when it ends
-  default { throw "Unknown tier '$Tier'. See routing.md." }
+  default { throw "Unknown tier '$Tier'. See reference/routing.md." }
 }
 
 # Pick the tab before starting anything, so a full tab refuses cleanly.

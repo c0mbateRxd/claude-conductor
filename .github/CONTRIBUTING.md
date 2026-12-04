@@ -29,8 +29,8 @@ Send a pull request with one concern per PR. Small PRs are easier to review and 
 Both of these must print `selftest ok`:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File spawn.ps1 -SelfTest
-pwsh -NoProfile -File spawn.ps1 -SelfTest
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/spawn.ps1 -SelfTest
+pwsh -NoProfile -File scripts/spawn.ps1 -SelfTest
 ```
 
 If you change the Herdr status bar mod, also run:

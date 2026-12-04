@@ -14,8 +14,8 @@ Run `echo "$HC_TERMINAL_ID"`. If it is empty, you're not inside the herdr app: t
 Spawn workers with the Bash tool, from the project root:
 
 ```bash
-powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/conductor/spawn.ps1" -Name code-auth -Tier agy-high          # agent worker
-powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/conductor/spawn.ps1" -Name sh-tests -Tier shell -Command "python -m pytest"   # plain terminal
+powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/conductor/scripts/spawn.ps1" -Name code-auth -Tier agy-high          # agent worker
+powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/conductor/scripts/spawn.ps1" -Name sh-tests -Tier shell -Command "python -m pytest"   # plain terminal
 ```
 
 The rest is plain `hc` (run `hc --help` if needed). Don't load the `herdr` skill. That's for the old TUI, which you don't use.
@@ -46,7 +46,7 @@ Workers are children of your terminal. Restarting `claude` in the same pane keep
 
 ## 3. Route
 
-Once per session, read `routing.md` and `observed.md` (next to this file; the latter may not exist yet), run `agy usage`, and run `powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/conductor/openrouter-check.ps1"` (it prints the OpenRouter free limit: 50 or 1000 a day). Pick a tier per task from routing.md, balancing the engines.
+Once per session, read `reference/routing.md` and `reference/observed.md` (the latter may not exist yet), run `agy usage`, and run `powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/conductor/scripts/openrouter-check.ps1"` (it prints the OpenRouter free limit: 50 or 1000 a day). Pick a tier per task from reference/routing.md, balancing the engines.
 
 ## 4. Write the task: `.conductor/tasks/<name>.md`
 
@@ -55,7 +55,7 @@ Name = `<category>-<id>`. The category shows on the pane and picks its tab:
 - `code-`: writes code. Goes to the **coders** tab.
 - `test-`, `dbg-`, `web-` (research or crawling), `sh-` (plain terminal), `misc-`: go to the **support** tab.
 
-Worker rules and the report format come from `worker.md` automatically. You write only:
+Worker rules and the report format come from `reference/worker.md` automatically. You write only:
 
 ```
 # Goal         one or two sentences
@@ -80,7 +80,7 @@ Worker rules and the report format come from `worker.md` automatically. You writ
 - hc notifies you itself when a worker is blocked, errors or exits. Then run `hc read <name> --lines 0`.
   - **Folder trust** prompt: spawn.ps1 answers it for the worker's own folder (its worktree, or the project folder), so a "blocked (permission)" right after spawning clears by itself within seconds. If a worker is still stuck on it, check `hc read <name> --lines 0`: accept only if it names the project or its `.conductor\wt\` path (agy: `hc keys <name> enter`; claude: `hc keys <name> down`, then `hc keys <name> enter`).
   - Anything else: show the user and ask.
-- **Stuck:** a worker with no file changes and no report after ~5 minutes on a small task (some free models hang). Check `hc read <name> --lines 20`. If it shows `Rate limit` / `free-models-per-day` / `FreeUsageLimitError` (OpenCode Zen's daily cap) / a usage limit, re-spawn on the pair's other engine and skip that family for the day (routing.md, Quotas). Otherwise kill it and treat it as a failure (the ladder). Note the failure in `observed.md`.
+- **Stuck:** a worker with no file changes and no report after ~5 minutes on a small task (some free models hang). Check `hc read <name> --lines 20`. If it shows `Rate limit` / `free-models-per-day` / `FreeUsageLimitError` (OpenCode Zen's daily cap) / a usage limit, re-spawn on the pair's other engine and skip that family for the day (reference/routing.md, Quotas). Otherwise kill it and treat it as a failure (the ladder). Note the failure in `reference/observed.md`.
 
 ## 6. Review every report yourself
 
@@ -88,10 +88,10 @@ Worker rules and the report format come from `worker.md` automatically. You writ
 2. Review its changes: `git -C .conductor/wt/<task> status --short` and `git -C .conductor/wt/<task> diff` (no worktree: `git diff -- <its files>`).
 3. Run the Check yourself, inside the worktree. Never accept on the worker's word.
    - **Bigger or riskier diffs** (over ~50 changed lines, or touching auth, data, money, or deletes): also run the `ponytail:ponytail-review` skill on the worktree's diff. It checks logic, safety, load, tests and bloat. Rework what it flags as a real problem, and skip its nits.
-4. Accept: `powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/conductor/merge.ps1" -Name <task>` commits the worktree, merges its branch and removes it. Reject for good: add `-Drop`. On `CONFLICT` your branch is unchanged: resolve it yourself if it's small, else drop it and re-spawn the task from the new HEAD.
+4. Accept: `powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/conductor/scripts/merge.ps1" -Name <task>` commits the worktree, merges its branch and removes it. Reject for good: add `-Drop`. On `CONFLICT` your branch is unchanged: resolve it yourself if it's small, else drop it and re-spawn the task from the new HEAD.
 
 - Workers that report `done` **close themselves**; merge.ps1 also removes the worker's pane (accept or drop ends the task). A `blocked` or `failed` worker stays open: `hc send <name> "<fix>"` or kill it.
-- Rework after a `done` that fails your review: write `.conductor/tasks/<name>-r2.md` with the exact failure and expected behavior, then spawn `<name>-r2` on the next rung of the ladder in routing.md (other engine, one level up; Sonnet only as the last rung). It continues in the same worktree, keeping the partial work.
+- Rework after a `done` that fails your review: write `.conductor/tasks/<name>-r2.md` with the exact failure and expected behavior, then spawn `<name>-r2` on the next rung of the ladder in reference/routing.md (other engine, one level up; Sonnet only as the last rung). It continues in the same worktree, keeping the partial work.
 - End: kill any worker still open, run `hc rm` on finished ones you no longer need, merge or drop every worktree left (`git worktree list`), then tell the user what shipped, what you verified, and the open risks.
 
 ## Hard rules
