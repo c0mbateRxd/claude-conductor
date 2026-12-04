@@ -207,7 +207,4 @@ if ($Tier -match '^(agy|claude)-') {
   }
 }
 $in = if ($wt) { " (worktree .conductor/wt/$base)" } else { '' }
-# One line per spawn, for the status bar's OpenCode count (OpenCode has no usage API).
-try { $log = Join-Path $HOME '.config/conductor/spawns.log'; New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
-  Add-Content -Path $log -Value "$((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')) $Tier $Model $Name" -Encoding Ascii } catch {}
 "spawned $Name ($Tier) as $($w.address) in $where$in"

@@ -6,11 +6,10 @@ import { panes, terminals, spaces, theme, run, exec, home, checking, readTextFil
 
 export default class ConductorStatus extends View {
   init(_props, cx) {
-    this.agy = null; this.or = null; this.claude = null; this.zen = null;  // {h5, wk} percent left; {limit, left} or {limit, nokey}
+    this.agy = null; this.or = null; this.claude = null;  // {h5, wk} percent left; {limit, left} or {limit, nokey}
     if (checking()) return;
     this.refreshAgy(cx); this.refreshOr(cx); this.refreshClaude(cx);
-    cx.timer.every(30000, (cx) => { this.refreshClaude(cx); this.refreshZen(cx); }); // local files: cheap
-    this.refreshZen(cx);
+    cx.timer.every(30000, (cx) => this.refreshClaude(cx)); // a local file: cheap
     cx.timer.every(60000, (cx) => this.refreshAgy(cx));   // agy usage: cheap, local
     cx.timer.every(300000, (cx) => this.refreshOr(cx));   // OpenRouter key endpoint: gentle
   }
@@ -39,18 +38,6 @@ export default class ConductorStatus extends View {
           this.claude = { h5: left(rl.five_hour), wk: left(rl.seven_day) };
         }
       } catch { /* half-written file: try again next tick */ }
-      cx.notify();
-    });
-  }
-
-  // OpenCode publishes no free limit and no usage API: count today's zen workers from spawn.ps1's log.
-  refreshZen(cx) {
-    cx.spawn(async (cx) => {
-      try {
-        const txt = await readTextFile(`${home()}/.config/conductor/spawns.log`);  // shortcut: whole file (1 MiB cap, ~25k spawns); rotate if it ever grows that big
-        const today = new Date().toISOString().slice(0, 10);
-        this.zen = (txt || "").split(/\r?\n/).filter((l) => l.startsWith(today) && / (zen-\S+|oc opencode\/)/.test(l)).length;
-      } catch { this.zen = null; }
       cx.notify();
     });
   }
@@ -107,8 +94,6 @@ export default class ConductorStatus extends View {
     const o = this.or;
     if (o) parts.push(group("cs-or", "OpenRouter free requests LEFT today (resets midnight UTC). 50/day, or 1000/day after buying 10 credits once. Save a key: openrouter-check.ps1 -SetKey",
       "OpenRouter", ...(o.left != null ? [meter(Math.round(100 * o.left / o.limit)), div().text_color(t.foreground).child(`${o.left}/${o.limit}`)] : [dim(o.nokey ? "no key" : "?")])));
-    if (this.zen != null) parts.push(group("cs-zen", "OpenCode free (zen) workers started today. OpenCode publishes no limit (about 100-200 requests/day unofficially); at the cap Opus moves work to agy or OpenRouter.",
-      "OpenCode", div().text_color(t.foreground).child(`${this.zen}`), dim("today")));
     parts.forEach((p, k) => { if (k) bar = bar.child(sep()); bar = bar.child(p); });
     return bar;
   }
