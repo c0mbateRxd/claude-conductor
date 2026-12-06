@@ -1,0 +1,45 @@
+# Skeptical Architect Brainstormer (Design Critic Goldfish) — Conductor v2 Round 2 Critique
+
+### 1. Cross-Family Review + Fail-Closed Privacy Creates a Zero-Model Deadlock
+- **Severity:** Blocker | **Dimension:** Cost, Quota & Token Economics | **Cites:** `concepts_brief.md` (Round 2 inputs L22, L28; A1 L44; A2 L57–58); `findings.md` L30–34, L43
+- **Problem:** Round 2 mandates a working setup without `agy` (Zen + OpenRouter only) and requires reviews "always from a different family than the coder" (`1` for standard, `1 + security` for large). Yet A2 keeps Zen unconfirmed (`chore-only`) until checked, and `findings.md` L43 shows all `oc-*` NVIDIA tiers are `training: true` while OpenRouter free models score 4–14 at 50 RPD. Even once Zen is cleared, non-`agy` users—or `agy` users whose 5h window drains mid-run—have zero eligible second-family reviewers.
+- **Failure Scenario:** On a `large` unattended job, a 7-worker `agy` `egm` swarm (L32, L256) plus coding tasks exhausts `agy`'s 5h quota mid-build; Zen finishes a task, no privacy-safe cross-family reviewer exists, and every remaining task stalls waiting on Opus (`$20` plan).
+- **Alternative:** Drop the hard cross-family requirement when only one privacy-safe coding family is available; fall back to fresh-context same-family review plus adversarial tests (A1), and cap `large` `egm` reviews at 3 focused Goldfish workers instead of 7.
+
+### 2. Unattended Runner (A10) Deadlocks on `hc send` Races, `$20` Opus Limits, and Phone Timeouts
+- **Severity:** Blocker | **Dimension:** Architectural Bottleneck | **Cites:** `concepts_brief.md` (Round 2 inputs L21, L23, L26; A10 L160–167; A12 L189); `review/skill/SKILL.md` L38
+- **Problem:** Round 2 relies on long unattended runs watched from a phone, driven by a small PowerShell runner (A10) that wakes Opus via `hc send`. The brief omits the runner's lock model, crash recovery, and wake-up gating: raw `hc send` calls collide if two tasks fail concurrently, if Opus is mid-turn or rate-limited on the `$20` 5h window, or if a phone user is typing an answer to `[Q1]`. Meanwhile, A12 converts unanswered questions into `blocked` after a timeout, halting dependent lanes overnight.
+- **Failure Scenario:** Overnight, two parallel tasks hit spec ambiguities (`question` -> `blocked` timeout) and a third fails rework; concurrent `hc send` messages corrupt Opus's input while Opus hits its 5h cap, leaving `.conductor/state/<task>.json` orphaned until morning.
+- **Alternative:** Define a single-writer event-loop runner (`hc wait --children any`) that queues Opus alerts in `.conductor/inbox.jsonl` and calls `hc send` only when `hc get` reports Opus idle; during unattended runs, instruct workers to log assumptions and continue rather than blocking on questions.
+
+### 3. Selective Staging (A7) Breaks Tested-Tree Integrity and Collides with `.conductor/` State (A8, A11)
+- **Severity:** Major | **Dimension:** Architectural Bottleneck | **Cites:** `concepts_brief.md` (A1 L45; A7 L115–119; A8 L135–136; A11 L178); `review/skill/scripts/spawn.ps1` L72; `review/skill/scripts/merge.ps1` L38–42
+- **Problem:** A7 runs checks on the merged integration tree but stages only `# Files` ("allowed files", L118). If a worker touched an unlisted helper or a reviewer added adversarial tests (A1 L45), A7 tests one file set and commits another. Worse, A7 refuses dirty tracked state in the main repo (L119) while A8 stores `.conductor/state/` there and A11 adds `!.conductor/private` to `.conductor/.gitignore`—which `spawn.ps1` L72 overwrites with `*` on every spawn (and `!.conductor/private` inside `.conductor/.gitignore` is the wrong relative path vs `!/private`).
+- **Failure Scenario:** A reviewer writes an adversarial test outside `# Files`, integration tests pass, and `merge.ps1` drops the test from the commit; meanwhile `spawn.ps1` clobbers `.conductor/.gitignore` and exposes `.conductor/private` as dirty tracked state that blocks merges.
+- **Alternative:** Fail the task (never partial-stage) if diffs touch outside `# Files` + declared test files; run integration checks in a dedicated `.conductor/wt/_integration` worktree instead of switching branches in `$top`; stop `spawn.ps1` from overwriting `.conductor/.gitignore`.
+
+### 4. Chore Isolation (A6) Still Exposes Keys via `--dangerously-skip-permissions` and Misplaces `git status` Checks
+- **Severity:** Major | **Dimension:** Architectural Bottleneck | **Cites:** `concepts_brief.md` (A6 L100–104); `review/skill/scripts/spawn.ps1` L109, L117, L210; `review/skill/scripts/openrouter-check.ps1` L6
+- **Problem:** An empty temp folder stops automatic `AGENTS.md` loading, but chores still run with `--dangerously-skip-permissions` (`spawn.ps1` L117) and full user filesystem/network access. Prompt injection inside any inspected file or web page can still read `~/.config/conductor/openrouter.key`. Additionally, A6 L103 assigns the post-chore `git status` check to `spawn.ps1`, which exits immediately after launching the background pane (`spawn.ps1` L210).
+- **Failure Scenario:** A `web-*` or repo-reading chore reads a poisoned README (no `AGENTS.md` required), runs a shell command to exfiltrate `~/.config/conductor/openrouter.key`, and `spawn.ps1` has already exited without ever verifying `git status`.
+- **Alternative:** Move post-chore `git status` verification into the runner/completion path, strip sensitive env vars from worker processes, and run untrusted-input chores in read-only/no-shell mode where supported.
+
+### 5. A2 Cache + A9 Stats Rely on Undocumented Endpoints Without Expiry or Fallback Economics
+- **Severity:** Major | **Dimension:** Cost, Quota & Token Economics | **Cites:** `concepts_brief.md` (A2 L54–58; A9 L147); `findings.md` L13–16
+- **Problem:** Documented `/api/v1/models` lacks `data_policy` (`training`, `retainsPrompts`), `limit_rpd`, and latency/uptime (`findings.md` L13–16). A2 caches the undocumented frontend snapshot with a date but specifies no TTL: infinite caching leaks private code if a provider flips `training: true`, whereas a strict TTL disables all OpenRouter code routing the moment OpenRouter changes its frontend API. A9 L147 adds dependency on a third undocumented endpoint (`stats/endpoint`).
+- **Failure Scenario:** OpenRouter alters its frontend API; cached privacy flags either go stale silently (leaking private code) or expire and wipe out the fallback pool for non-`agy` users.
+- **Alternative:** Enforce a strict 48-hour TTL on cached `data_policy` before failing closed, verify Zen's policy before coding `roster.ps1`, and drop `stats/endpoint` in favor of local timeout/429 circuit breakers in `outcomes.jsonl` (A9 L144).
+
+### 6. A4 Drops Internal Files Needed for Tiling, and Full 8-Step Scope (A13) Overloads PS 5.1 + Linux Parity
+- **Severity:** Major | **Dimension:** Architectural Bottleneck | **Cites:** `concepts_brief.md` (Round 2 inputs L27; A4 L85–86; A13 L193–206; Key Decisions L261–269); `review/skill/scripts/spawn.ps1` L143–185; `review/skill/setup.ps1` L14–57
+- **Problem:** A4 L86 bans reading herdr's `docs.json` and `window.json`, yet `herdr-app ls` lacks split weights and window bounds (`spawn.ps1` L165–178), breaking even grid tiling. Meanwhile A13 preserves all 8 build stages—including a cross-OS runner, `engines-test.ps1`, v1 migration, and `egm` automation—on a 2-OS × 2-PowerShell (5.1 + `pwsh` 7) matrix while `setup.ps1` still relies on registry edits, `winget`, and WinForms.
+- **Failure Scenario:** Users burn `$20` Opus quota debugging PS 5.1 JSON/TLS quirks, broken Linux tiling, and runner edge cases across 8 coupled subsystems instead of shipping tasks.
+- **Alternative:** Expose pane geometry in `herdr-app ls` (or delete `Get-Placement` and accept native tiling), and stage v2 in two releases: ship Steps 1–4 + `platform.ps1` first, deferring the autonomous runner (Step 7) and auto-reranking (Step 8) until v2-core is proven.
+
+### 7. Parallel `agy` Wave Overcommit and `conductor-status` Subprocess Polling
+- **Severity:** Nit | **Dimension:** Cost, Quota & Token Economics | **Cites:** `concepts_brief.md` (Round 2 inputs L28; Smaller points L214); `review/skill/herdr/conductor-status/main.js` L14, L48–50
+- **Problem:** `conductor-status` spawns a full `powershell` subprocess every 300s (`main.js` L49), which breaks on Linux, and no pre-spawn budget reserves `agy` quota across parallel waves (`Round 2` L28 checks `agy > 50%` only once before launching a multi-worker `egm` wave).
+- **Failure Scenario:** A 7-worker `egm` wave spawns at 51% `agy` 5h quota and exhausts the window mid-wave, while the status bar fails on Linux.
+- **Alternative:** Deduct an estimated per-worker `agy` quota reservation before spawning waves, and call `pwsh` (or direct HTTP in `herdr`) in `conductor-status/main.js`.
+
+Single most important change: Ship v2-core first (Steps 1–4 + `platform.ps1`, deferring the autonomous runner and auto-reranking) and allow fresh-context same-family review + adversarial tests whenever only one privacy-safe coding family is available.

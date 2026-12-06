@@ -1,0 +1,41 @@
+# Implementation Readiness Goldfish — Round 4 (Mode: BRAINSTORM)
+
+Scope: full `concepts_brief.md` (`T1–T9` > `R1–R14` > `A1–A13`, `Goals`, `Key Decisions`), `review/skill/`.
+
+### 1. Wave spawns, task states, and `hc` addressing break end-to-end walks (Q1)
+- **Severity:** Blocker
+- **Dimension:** Execution Readiness (`T1`, `T2`, `T8`; `spawn.ps1:109`, `worker.md:9-13`, `routing.md:45-53`)
+- **Compatibility Hazard:** Walking a standard or large task from spawn to merge fails at four joins: (a) `T2` has no `todo`/`pending` state (`spawned -> done -> checked -> reviewing -> reviewed -> merged | queued | rework | dropped`), so `advance.ps1` cannot spawn wave 1 or dependent wave 2 tasks, yet Opus spawning wave 1 breaks `T1`'s rule that every spawn runs from `sh-pipeline`; (b) `spawn.ps1:109` passes `$env:HC_TERMINAL_ID` as `<orchestrator>`, so any worker spawned by `sh-pipeline` sends `done`/questions to the clock loop instead of `job.json`'s Opus address; (c) `T1` requires a results file to mark `done`, while `worker.md:9` makes `<name>.md` optional for reports <=3 lines and rework (`-r2`) leaves r1's file in place; (d) `A1` caps auto-rework at 1 round while `routing.md:45-53` uses a 2-round ladder, leaving `rework` target-model selection undefined.
+- **Migration Requirement:** Add `pending` to `T2` (or explicitly have Opus spawn waves with `-Orchestrator` from `job.json` passed to `spawn.ps1`), require `done` workers to always write a tiny sentinel/result file in `.conductor/wt/<base>/.conductor/results/<name>.md`, and settle the rework cap + model step in `T2`.
+
+### 2. Review mode, adversarial tests, and merge conflicts have contradictory mechanics (Q1)
+- **Severity:** Blocker
+- **Dimension:** Execution Readiness (`T2`, `T4`, `T5`, `R5`, `R7`; `spawn.ps1:116-126`, `worker.md:3`)
+- **Compatibility Hazard:** Walking a standard or large task into review and merge hits five gaps: (a) `R7` opens the worktree "read-only" and writes `.conductor/state/<task>/review.md`, but `spawn.ps1:116-126` has no read-only engine flag, `T5`'s 2nd security reviewer on `large` tasks overwrites `review.md`/collides on pane names and `.conductor/state/<task>/tests/` (and T5 leaves parallel vs sequential review undefined), and writing outside the worktree violates `worker.md:3`; (b) `T5` never specifies *when* defect-catching reviewer tests commit (`reviewing -> rework` vs `reviewed -> merged`) or how `check.ps1` runs external tests across different language runners; (c) `T2` defines no `verdict` file format or nit-vs-blocker rule; (d) `T4` leaves `_integration` dirty and has no state transition if `git merge --squash` (step 2) conflicts, while `R5`'s rebase still contradicts `T4`'s `patch-id`; (e) `T5`'s pre-wave agy reservation has no per-worker `%` cost formula (`agy usage` reports integer `%` only).
+- **Migration Requirement:** Give each reviewer its own verdict path (`.conductor/state/<task>/review-<role>.md` with first-line `pass|fail`), define the `git merge --squash` conflict transition (`rework` or `conflict` in `inbox.jsonl`) in `T2`, and drop/defer items below (Finding 6).
+
+### 3. `sh-pipeline` clock pane fails on Opus exit, sleep, resume, and PS 5.1 (Q2)
+- **Severity:** Blocker
+- **Dimension:** Execution & Rollout Safety (`T1`, `T2`, `T7`; `spawn.ps1:127`, `SKILL.md:38,95`, `conductor-status/main.js:63`)
+- **Compatibility Hazard:** (a) Closing Opus's pane kills child `sh-pipeline` (`SKILL.md:38`); worse, if `claude` exits inside an open pane, `hc send` types wakeups into the raw shell prompt. (b) Laptop sleep or a >2-min `check.ps1` makes the heartbeat stale, causing `/conductor resume` to spawn a second `sh-pipeline` (and `[IO.FileStream]` `FileShare.None` in `T3` throws immediately without a retry loop), while `T2`/`T7` wall-clock deadlines immediately kill healthy workers and time out questions upon wake. (c) `sh-pipeline` uses `spawn.ps1:127` (`powershell`, broken on Linux; tagged `conductor.tier=shell`, so `conductor-status/main.js:63` counts it as a live worker and `SKILL.md:95` tells Opus to kill it), has no self-exit when all tasks finish, and will leak memory/handles if `advance.ps1` runs in-process rather than as a fresh child process per tick.
+- **Migration Requirement:** Run each clock tick as a short-lived child `pwsh`/`powershell` process inside `sh-pipeline`, update heartbeat *before and after* each tick, check `hc ls` for an existing live `sh-pipeline` before spawning on resume, add lock retry/backoff, track active-uptime or pause-aware deadlines, verify `claude` is running before `hc send`, and exit `sh-pipeline` when `job.json` tasks reach terminal states.
+
+### 4. Global `setup.ps1` cannot migrate per-repo v1 state or finish v1 jobs (Q1/Upgrade)
+- **Severity:** Major
+- **Dimension:** Migration & Backward Compatibility (`T8`, `T9`, `A11`, `R6`, `R8`; `setup.ps1:158`, `spawn.ps1:72`, `merge.ps1:26`)
+- **Compatibility Hazard:** `T9` assigns draining v1 worktrees and deleting `.conductor/.gitignore` (`*`) to `setup.ps1`, which runs globally and has no list of user project repos. Meanwhile `A11`'s offer to "finish v1 tasks as they are" is impossible once `T8` replaces `SKILL.md`'s manual merge loop, drops `plan.md`'s Status table (`R6`), and locks `merge.ps1`. Also `setup.ps1:158` still checks `conductor.tier` instead of a version stamp (`A11`).
+- **Migration Requirement:** Move `.conductor/version` checks, `.conductor/.gitignore` (`*`) removal, and v1 worktree drain/abort prompts into per-repo init/first-spawn (`SKILL.md` / `spawn.ps1`), and stamp both herdr mods with a version comment for `setup.ps1`.
+
+### 5. v2.0 build order breaks mid-way and delays Linux until Step 8 (Q4)
+- **Severity:** Major
+- **Dimension:** Rollout Safety (`Key Decisions 2`, `A4`, `T8`, `T9`; `spawn.ps1:72,127`)
+- **Compatibility Hazard:** (a) Step 3 (`merge.ps1` integration check) is built before Step 4 (`check.ps1`); (b) Step 5 converts `routing.md` to roles-only (`R11`) before Step 7 updates `SKILL.md` (`T8`), breaking live spawns in Steps 5–6; (c) Step 2 still leaves `spawn.ps1:72` overwriting `.conductor/.gitignore` (`*`) until `spawn.ps1` is edited; (d) Step 8 delays Linux `setup.ps1`, status-mod `pwsh`, and `spawn.ps1:127` `pwsh`, preventing cross-platform verification of Steps 1–7 despite `A4`.
+- **Migration Requirement:** Reorder v2.0: (1) `platform.ps1` + `-Tier shell` `pwsh` + Linux `setup.ps1`/status-mod + self-test; (2) state schema 1, `.conductor/version`, `.git/info/exclude`, remove `spawn.ps1:72` overwrite; (3) `check.ps1` + `spawn.ps1 -Review`; (4) integration `merge.ps1` (keeping manual call until step 7); (5) `roster.ps1` + `routing.md` (with `-Tier` shim until step 7); (6) chores, `ask.ps1`, `project.md` copy, `status.ps1`; (7) `advance.ps1 -All`, `sh-pipeline`, and atomic `SKILL.md` + `merge.ps1` lock switch (`T8`).
+
+### 6. v2.0 scope overshoots target users; 4 features belong in v2.1 (Q3)
+- **Severity:** Major
+- **Dimension:** Scope & Rollout Complexity (`Goals`, `T2`, `T5`, `A2`, `R9`; `findings.md:18-43`)
+- **Compatibility Hazard:** For $20 Claude + 18-mo agy Pro users watching runs from a phone, v2.0 carries four high-code, low-ROI subsystems: (a) scraping undocumented `openrouter.ai/api/frontend` + 48h expiry + Zen paid-twin matching (`roster.ps1`) when OpenRouter free models score 4–14 and train on prompts (`findings.md:30-43`); (b) `.conductor/state/<task>/tests/` adversarial test commits across arbitrary project runners (`T5`); (c) dual `1 + security` reviewers + `reviewers[]` on `large` (`T2`, `T5`); (d) per-wave `%` agy quota math (`T5`) and heuristic config-protection blockers (`check.ps1`).
+- **Migration Requirement:** In v2.0, defer website scraping/twin-matching, reviewer-written test commits (keep verdict-only review + coder regression tests), and the 2nd security reviewer to v2.1; use a static agy/Zen role table + `/api/v1/models` + `Test-FreeModel`, and replace wave `%` reservation with a simple `<20%` agy floor.
+
+The single change that must happen first: freeze the exact `T2` transition table (including `pending`, conflict, and `agy_quota` states) together with `sh-pipeline`/Opus addressing and `ask.ps1`/deadlines so `advance.ps1`, `spawn.ps1`, and `worker.md` share one coherent contract.

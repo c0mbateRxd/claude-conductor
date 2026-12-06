@@ -1,0 +1,28 @@
+# Codebase Reuse Brainstormer (Round 4)
+
+## 1. End-to-End Coherence (Standard & Large Tasks)
+- **Blocker — Reviewer test timing & defect rule (`T2`, `T5`, `R7`):** `T2` runs `check.ps1` in `checked` *before* `reviewing`, but `T5` says `check.ps1` runs reviewer tests from `.conductor/state/<task>/tests/` and `advance.ps1` commits tests that "catch a real defect." The brief never defines when `check.ps1` re-runs after `reviewing`, how `advance.ps1` distinguishes a real defect from a bad Zen test, what happens if a test fails while `review.md` says PASS, or how two reviewers on a large task (`T2`) avoid colliding in `.conductor/state/<task>/tests/`.
+- **Blocker — Approval identity contradicts integration merge (`T4`, `R5`):** `T4` defines approval as `base SHA + git patch-id`, rejecting `R5`'s rebase. If "base SHA" is `<user-branch>` HEAD at review time, Task 1 merging breaks Task 2's approval (the exact `R5` bug). If it is `conductor/<task>`'s merge-base, `_int` (`T4` step 1) moves forward without updating `base SHA`, so the guard never checks whether the base shifted.
+- **Major — Allowed-files source of truth missing (`R4`, `T5`):** `R4` fails tasks that touch files outside their allowed list, and `T5` exempts reviewer tests, but neither `T2` nor `Goals` defines where the allowed-files list lives (`state/<task>.json`? `tasks/<task>.md`?). `check.ps1` has nothing machine-readable to enforce.
+- **Major — Wave lifecycle undefined (`T2`, `T8`, `R9`):** `T2` requires `wave_id` on every task and `T8`/`R2` batch messages per wave, but nothing defines who assigns `wave_id`, where waves live (`job.json`?), or whether a `queued: user-edits` task blocks the wave summary forever.
+- **Major — Reviewer `hc` parent vs `worker.md` (`T1`, `T8`, `review/skill/scripts/spawn.ps1:109`):** `spawn.ps1:109` tells workers to report to `$env:HC_TERMINAL_ID`. When `advance.ps1` spawns a reviewer from `sh-pipeline` (`T1`), the reviewer reports to `sh-pipeline` (which ignores `hc send`), not Opus. `ask.ps1` (`T7`) uses `job.json`, which works, but `worker.md` still needs to match `T8`.
+
+## 2. T1 Clock Pane Failure Modes (`sh-pipeline` + `advance.ps1 -All`)
+- **Blocker — Two clocks running (`T1`):** `/conductor resume` restarts `sh-pipeline` if its heartbeat is >2 minutes old. If `sh-pipeline` is simply blocked inside a 3-minute `check.ps1` test run or resuming from sleep, `resume` spawns a second `sh-pipeline`, racing on `hc ls` and pane names. `resume` must check `hc ls` for a live `sh-pipeline` and kill it before spawning.
+- **Blocker — Synchronous `check.ps1` stalls the 20s clock (`T1`, `T2`, `T7`):** `advance.ps1 -All` runs `check.ps1` and `_integration` tests inside the 20s loop. A slow test suite freezes the heartbeat (>2m triggers false dead-clock detection), `question` 15m timeouts (`T7`), and other lanes' transitions.
+- **Major — Laptop sleep triggers false `worker_died` (`T2`, `T7`):** Deadlines use wall-clock timestamps. After a 3-hour sleep, the first tick sees every live worker and `pending_question` as expired, moving healthy workers to `rework` and forcing defaults.
+- **Major — PowerShell 5.1 & `-Tier shell` pane exit (`review/skill/scripts/spawn.ps1:127`):** `spawn.ps1:127` hardcodes `powershell` (fails on Linux) and closes the pane when the command exits. An unhandled error in `advance.ps1` kills `sh-pipeline` silently unless the loop catches errors and writes them to a log/inbox.
+- **Major — Opus closed (`T1`, `T7`):** If Opus exits, `job.json` holds a stale `HC_TERMINAL_ID`. `hc send` from `advance.ps1`/`ask.ps1` must treat send failures as non-fatal and fall back to `inbox.jsonl` until `resume` updates `job.json`.
+
+## 3. Scope vs. Target Users ($20 Claude, agy Pro, Phone, Win+Linux)
+- **Major — Defer live OpenRouter/scraper/3-tier consent (`A2`, `R1`, `R9`, `T6`):** Target users have `agy` (index 54) and optionally Zen; OpenRouter free models score 4–14 at 50 req/day (`A1`). Building a 48h cache, dual-API parser, `consent.json`, and `roster.ps1` for OpenRouter adds complexity for near-zero value. Defer dynamic OpenRouter fetching to v2.1; ship v2.0 with a static `agy` + Zen roster, `Test-FreeModel`, and `.conductor/private` blocking free endpoints.
+- **Major — Defer `outcomes.jsonl` & 6-class taxonomy (`A8`, `R6`, `T2`):** `outcomes.jsonl` has no consumer until v2.1 automatic ranking (`R9`, `R14`). Drop `outcomes.jsonl` from v2.0 and keep only `state/<task>.json`.
+- **Major — Drop out-of-worktree reviewer tests in v2.0 (`T5`):** Running `.conductor/state/<task>/tests/` against a read-only worktree breaks across test runners (pytest/jest/go test discovery) and needs extra git-commit logic. Keep v2.0 reviewers to `review.md` + verdict.
+- **Nit — Delete custom tiling (`R10`, `review/skill/scripts/spawn.ps1:17-36, 143-185`):** On a phone (`herdr` remote), desktop split ratios don't matter; delete the ~60 lines if `herdr` default placement passes Key Decisions 1.
+
+## 4. v2.0 Build Order (`Key Decisions 2`)
+- **Major — Step 4 (`spawn.ps1 -Review`) precedes Step 5 (`roster.ps1` / `routing.md`):** `spawn.ps1 -Review` needs role-to-model resolution from Step 5 to spawn a reviewer. Swap Step 5 before Step 4.
+- **Major — Step 6 (`ask.ps1`) has no timeout host until Step 7 (`advance.ps1`):** Questions posted in Step 6 wait forever without the clock from Step 7.
+- **Nit — Step 2 (`state` + `outcomes.jsonl`) has no caller until Steps 3/4/7:** Only testable via synthetic round-trip until later steps land.
+
+**Single change that must happen first:** Freeze the `T2`/`T4`/`T5` transition & approval contract (when `check.ps1` runs vs. reviewer tests, what SHA `approval` pins, and where allowed-files live) and drop `outcomes.jsonl` + dynamic OpenRouter fetching from v2.0.
