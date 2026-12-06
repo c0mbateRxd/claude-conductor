@@ -1,7 +1,7 @@
 # Conductor v2: unattended pipeline, role-based routing, Linux
 
 *   **Author:** c0mbateRxd
-*   **Status:** Draft
+*   **Status:** Proposed (design review applied)
 *   **Date:** 2026-12-06
 
 Predecessor: [conductor-v2/concepts_brief.md](conductor-v2/concepts_brief.md). The full record is in [conductor-v2/](conductor-v2/README.md). Items like U4 or T3 refer to that brief.
@@ -51,7 +51,7 @@ The solution:
 *   **No reviewer-written tests, no second reviewer, and no per-wave quota reservation** (v2.1).
 *   **No user-editable engine definitions** (v2.1). Adding an engine means editing `reference/roster.json` and the engine switch in spawn.ps1.
 *   **Not supported:** running outside herdr, and Node/npm as a requirement.
-*   **No logic in the clock pane.** It only calls `advance.ps1 -All`.
+*   **No task logic in the clock pane.** It calls `advance.ps1 -All`, measures the gap since the last tick, and stops on exit code 3.
 
 ## Open Questions
 
@@ -76,7 +76,7 @@ The solution:
    - Reason: each `hc send` still costs an Opus turn.
 4. **Reviewer verdict path.**
    - Brief U5: `.conductor/state/<task>/review-<role>.md`.
-   - Draft: `.conductor/results/rev-<id>.md` in the worktree.
+   - Draft: `.conductor/results/rev-<task>.md` in the worktree.
    - Reason: the same place every worker already writes, and inside its working folder.
 5. **States.**
    - Brief U4 listed `done` and `checked` as stored states.
@@ -163,8 +163,8 @@ The solution:
                                              |
           ┌────────────────┬─────────────────┼────────────────┐
           v                v                 v                v
-   coder panes       sh-chk-<id> panes   rev-<id> panes   sh-mrg-<id> pane
-   (worktree,        check.ps1 -Task     reviewer,        merge.ps1 -Task
+   coder panes       sh-chk-<name>       rev-<name>       sh-mrg-<name>
+   (worktree,        check.ps1 -Name     reviewer,        merge.ps1 -Name
     writes results)  writes check.json   writes verdict   (holds merge.lock)
 ```
 
@@ -180,90 +180,163 @@ All panes are spawned by `advance.ps1` through `spawn.ps1` with `--parent <opus>
 | `.conductor/project.md` | Opus | Project facts and `check:` (the whole-project check command). Copied into every worktree. |
 | `.conductor/plan.md` | Opus | The plan in prose (no status table: the state files are the only status). |
 | `.conductor/tasks/<name>.md` | Opus | One task, with a `# Meta` line (below). |
-| `.conductor/state/job.json` | `advance -Plan` / `-Resume` | `{schema:1, opus, clock, tag, started}` |
+| `.conductor/state/job.json` | `advance -Plan` / `-Resume` | `{schema:1, opus, branch, tag, started}` (`branch` is the user's branch at `-Plan`) |
 | `.conductor/state/<name>.json` | advance only | Task state (schema below). |
-| `.conductor/state/<name>/` | check, merge, ask | `check.json`, `check.log`, `merge.json`, `stray/` |
+| `.conductor/state/<name>/` | check, merge, ask, advance | `check.json`, `check.log`, `merge.json`, `question.json`, `answer.json`, `stray/` |
 | `.conductor/state/inbox.jsonl` | advance, ask | One line per exception: `{at, task, kind, text, sent}` |
 | `.conductor/state/heartbeat` | clock | Last tick time. |
 | `.conductor/state/*.lock` | holders | OS file locks: `clock.lock`, `merge.lock`, `<name>.lock` |
 | `.conductor/wt/<name>/` | spawn | The task's worktree, on branch `conductor/<name>`. |
 | `.conductor/chore/<name>/` | spawn | Empty folder for a chore (no project files). |
 | `.conductor/version` | first v2 spawn | `2` |
+| `.conductor/state/quota.json` | roster.ps1 | The last `agy usage` result and its time (5-minute cache). |
 | `~/.config/conductor/consent.json` | setup | `{opencode-zen: {allowed, at}}` |
-| `~/.config/conductor/circuit-breakers.json` | advance | `{<tier>: until}`, set on daily-cap errors. |
+| `~/.config/conductor/circuit-breakers.json` | advance | `{<tier>: until}`. Zen and OpenRouter daily caps last until the next 00:00 UTC; any other limit lasts 1 hour. |
 
 `.conductor/` is listed in `.git/info/exclude`. The old v1 `.conductor/.gitignore` (`*`) is deleted on migration.
 
-### Task file `# Meta` line
+### Task file format
 
 ```text
 # Meta role=coder size=standard depends=code-db,code-api security=no
 ```
 
-- **`role`:** `coder | chore | researcher | vision`.
+- **`role`:** `coder | chore | researcher | vision`. `kind` is `chore` exactly when the role is `chore`.
 - **`size`:** `small | standard | large`.
 - **`depends`:** a comma list of task names, or empty.
 - **`security`:** `yes` for auth, data, money or deletes.
-- **`# Files`** lists the allowed files, one path or glob per line.
-- **`# Check`** is the task's check command.
-- **Task names** are `<category>-<suffix>`, with a suffix of 20 characters or fewer, so `sh-chk-<suffix>` and `<name>-r2` fit herdr's 32-character name limit.
+- **`# Files`:** one repo-relative path per line, using forward slashes. A line may be a glob, matched with PowerShell `-like` against forward-slash paths.
+- **`# Check`:** the first non-empty line under the heading is the command.
+- **Task names** are `<category>-<suffix>` and at most 22 characters in total, so that `<name>-r2` (25) and `sh-chk-<name>` / `sh-mrg-<name>` (29) fit herdr's 32-character limit. `advance -Plan` refuses longer names.
+- **Pane names derived from a task** use the full task name. For example, `code-auth` gets `sh-chk-code-auth`, `rev-code-auth` and `sh-mrg-code-auth`. Two tasks never collide.
+- **`.conductor/project.md`** holds project facts, plus one line `check: <command>` that runs the whole-project check. Opus writes it before `-Plan`.
 
 ### Task state, schema 1
 
 ```text
 { schema: 1, name, kind: task|chore, role, size, security, depends_on: [], files: [],
-  state, prev_state, since, deadline, attempt: 1|2,
-  tier, address, branch, approved_tip, merged_sha,
-  review: { name, tier, verdict },
+  state, prev_state, since, deadline, attempt: 1|2, pane_tries: 0|1,
+  tier, address, pane, branch, approved_tip, merged_sha,
+  review: { name, tier, base_tip, tries: 0|1, verdict },
   waiting: { on: question|quota, question, default, asked_at, until },
-  queued:  { reason: user-edits|merge-busy, files: [] },
+  queued:  { reason: user-edits, files: [] },
   intent:  { action, target, at },
   attempts: [ { tier, result, class, at } ] }
 ```
 
-`failure class` is one of:
+- **`pane`:** the name of the pane the task is currently waiting on (coder, `sh-chk-*`, `rev-*` or `sh-mrg-*`).
+- **`pane_tries`:** counts re-runs of a dead check or merge pane, and is reset on every state change.
+
+The failure classes are:
 - `check_failed`
 - `review_failed`
+- `worker_failed`
 - `worker_died`
-- `rate_limited`
 - `merge_conflict`
-- `out_of_scope`
+- `tip_moved`
+- `no_tier`
+- `infra`
+
+`rate_limited` is recorded in `attempts[]` but is not a failure (see the table).
+
+**A pane is gone** when its name is absent from `hc ls --json`, or present with `state` other than `live`. That matches spawn.ps1's existing check. advance runs `hc rm` on gone panes after it has handled them.
 
 ### Transition table (one `advance.ps1 -All` pass)
 
-For each task, the pass:
-1. takes `<name>.lock` with a non-blocking try, skipping the task if the lock is busy;
+`advance.ps1` is the only writer of `<name>.json`. For each task, the pass:
+1. takes `<name>.lock` with a non-blocking try, skipping the task if it's busy;
 2. re-reads the state;
-3. applies at most one row;
-4. writes the state atomically (temp file, then replace).
+3. applies the first matching row;
+4. writes the state atomically.
+
+"Respawn" means: spawn the same pane again with the same inputs, using `pane_tries`. A second death of a script pane (check or merge) is `failed` (`infra`) plus an inbox item. It is not the coder's fault, so no rework is spent.
 
 | State | Moves when | Next state and side effect |
 |---|---|---|
-| `todo` | every `depends_on` task is `merged`, and a tier is eligible (roster rules) | write intent; spawn coder (or chore); `spawned` |
-| `todo` | the only eligible tiers are out of quota | `waiting{quota, until: reset}` |
-| `spawned` | pane gone and results file present | parse its first line `STATUS: done\|blocked\|failed` (see below) |
-| `spawned` | pane gone, no results file | `rework` (`worker_died`) |
-| `spawned` | deadline passed | read the last 20 pane lines; rate-limit text means set the breaker and `rework` (`rate_limited`); otherwise kill the pane and `rework` (`worker_died`) |
-| (parse) `done` | (chore) | `closed` |
-| (parse) `done` | (task) | changes outside `files` are reverted (untracked ones moved to `state/<name>/stray/`); commit on the task branch; spawn `sh-chk-<id>`; `checking` |
-| (parse) `failed` | always | `rework` (`check_failed`) |
-| (parse) `blocked` | always | `waiting{question}`, using the question in the results file |
-| `checking` | `check.json` present | exit 0 and size small: `approved_tip` = branch tip, then `reviewed`. Exit 0 otherwise: spawn reviewer, `reviewing`. Exit not 0: `rework` (`check_failed`) |
-| `reviewing` | reviewer pane gone and verdict file present | worktree changed means the review is void: spawn one new reviewer, or `rework` if that was the second. `pass`: `approved_tip` = branch tip, then `reviewed`. `fail`: `rework` (`review_failed`), with the findings added to the rework task |
-| `reviewed` | `merge.lock` can be taken (try, then release) | spawn `sh-mrg-<id>`; `merging` |
-| `merging` | `merge.json` present | `merged`: record the SHA, remove the worktree and branch, then `merged`. `user-edits`: `queued{user-edits, files}`. `conflict`, `tip_moved` or `check_failed`: `rework` |
-| `queued` | every tick | back to `reviewed` (retry the merge) |
-| `rework` | `attempt` = 1 | write `<name>-r2.md` (the task plus the failure); spawn on the next ladder rung in the same worktree; `attempt` = 2; `spawned` |
+| `todo` | every `depends_on` is `merged`, and `Select-Tier` returns a tier | write intent; spawn coder (or chore); `spawned` |
+| `todo` | dependencies merged; no tier eligible only because of quota or breakers | `waiting{quota, until}` (the earliest reset among the blocked tiers) |
+| `todo` | dependencies merged; no tier eligible for privacy or consent reasons | `failed` (`no_tier`), with the refusal text in the inbox |
+| `todo` | a dependency is `failed` or `dropped` | stays `todo`; listed in the summary as blocked |
+| `spawned` | pane gone and results file present | parse its first line (below) |
+| `spawned` | pane gone and no results file | `rework` (`worker_died`) |
+| `spawned` | deadline passed and pane live | read the last 20 lines; kill the pane; rate-limit text, then the rate-limit row; otherwise `rework` (`worker_died`) |
+| (rate limit) | pane shows a daily-cap or usage-limit error | set the breaker; record `rate_limited`; same `attempt`; spawn on the next eligible tier for that attempt, or `waiting{quota}` if none |
+| (parse) `STATUS: done` | chore | `closed` |
+| (parse) `STATUS: done` | task | revert tracked changes outside `files`; move untracked files outside `files` to `state/<name>/stray/` and list them in the inbox; commit on the task branch; spawn `sh-chk-<name>`; `checking` |
+| (parse) `STATUS: failed` or `blocked`, or no valid first line | always | `rework` (`worker_failed`); the results file is added to the rework task |
+| `checking` | `check.json` present | exit 0, size small and `security=no`: `approved_tip` = branch tip, then `reviewed`. Exit 0 otherwise: spawn reviewer with `review.base_tip` = tip, then `reviewing`. Exit not 0: `rework` (`check_failed`) |
+| `checking` | pane gone without `check.json`, or deadline | respawn |
+| `reviewing` | reviewer pane gone | worktree check (below) fails, or no valid verdict file: void (reset the worktree to `base_tip`; one new reviewer if `review.tries` = 0, else `failed` (`infra`) plus inbox). `pass`: `approved_tip` = `base_tip`, then `reviewed`. `fail`: `rework` (`review_failed`), findings added to the rework task |
+| `reviewing` | deadline passed | kill the reviewer; treat as void |
+| `reviewed` | no other task is in `merging` | spawn `sh-mrg-<name>`; `merging` |
+| `merging` | `merge.json` present | see "Merge results" below |
+| `merging` | pane gone without `merge.json`, or deadline | respawn |
+| `queued{user-edits}` | every tick | back to `reviewed` |
+| `rework` | `attempt` = 1 and a tier is eligible for attempt 2 | write `<name>-r2.md` (the task plus the failure); spawn in the same worktree; `attempt` = 2; `spawned` |
+| `rework` | `attempt` = 1 and no tier is eligible | `waiting{quota}`, then back to `rework` |
 | `rework` | `attempt` = 2 | `failed`; inbox |
-| `waiting{question}` | answer sent by `ask.ps1 -Answer`, or 15 minutes passed | send the default instruction if timed out; back to `prev_state` |
+| `waiting{question}` | `state/<name>/answer.json` present | back to `prev_state` |
+| `waiting{question}` | 15 minutes passed (deadline paused during sleep) | `hc send` the default instruction to the worker; write `answer.json {timeout}`; back to `prev_state` |
 | `waiting{quota}` | `until` passed | back to `prev_state` |
-| `merged`, `closed`, `dropped`, `failed` | never | terminal |
+| any non-terminal state | `state/<name>/question.json` is newer than the last handled one | `waiting{question}` with `prev_state` set (the worker stays live) |
+| `failed` | Opus runs `advance.ps1 -Retry <name>` | `todo` with `attempt` = 1; the clock starts if it isn't running |
+| any state | Opus runs `advance.ps1 -Drop <name>` | kill its panes, remove the worktree and branch; `dropped` |
+| `merged`, `closed`, `dropped` | never | terminal |
 
-**Rules that apply to every state:**
-- **Deadline:** each state has one; `waiting` pauses it, and the sleep gap shifts it.
-- **Intent first:** before every spawn, commit or merge, the intent is written. A tick that finds an intent with no matching pane or result redoes it. herdr refuses a duplicate live name, so a double spawn is harmless.
-- **Job end:** when every task is terminal and no task is active, advance sends one summary to Opus, and the clock exits.
-- **Summary while waiting:** when no task is active but some are `failed`, `queued` or `waiting`, advance sends the summary once.
+**Merge results** (the `result` field in `merge.json`):
+- `merged`: record the SHA, remove the worktree and branch, `hc rm` the panes, then `merged`;
+- `user-edits`: `queued{user-edits, files}`;
+- `branch_moved` (the user committed during the merge) or `busy`: back to `reviewed`, and retried next tick;
+- `conflict`, `tip_moved` or `check_failed`: `rework` with that class.
+
+**Worktree check after review:** `git status --porcelain` is empty and HEAD equals `review.base_tip`. Files under `.conductor/` are excluded from git, so the verdict file doesn't count. A void review is cleaned up with:
+1. `git reset --hard <base_tip>`
+2. `git clean -fd`
+
+`git clean` without `-x` keeps the excluded `.conductor/` files.
+
+**Deadlines:**
+
+| State | Deadline |
+|---|---|
+| `spawned` | 30, 60 or 120 minutes by size |
+| `checking` | 25 minutes |
+| `reviewing` | 45 minutes |
+| `merging` | 30 minutes |
+| `waiting{question}` | 15 minutes |
+
+- Deadlines are paused in `waiting`.
+- After a sleep, every deadline moves later by the gap.
+
+**Intent first:**
+- Before every spawn, commit or merge, the intent is written.
+- A tick that finds an intent whose target pane is neither live nor finished redoes it.
+- herdr refuses a duplicate live name, so a double spawn fails harmlessly.
+
+**Summary and clock exit:** "Idle" means no task is in `spawned`, `checking`, `reviewing`, `merging`, `queued` or `waiting`, and no `todo` can spawn. A `todo` whose dependency failed or was dropped counts as blocked.
+- When a pass finds the job idle, advance sends Opus one summary: merged, failed, blocked, and the inbox count.
+- It exits with code 3, and the clock stops when it sees code 3.
+- `-Plan -Add`, `-Retry` and `-Drop` start the clock again if it is needed.
+
+**Result files**, as advance reads them:
+
+| Producer | File |
+|---|---|
+| Coder `<name>` (or `<name>-r2`) | `.conductor/wt/<task>/.conductor/results/<name>.md` |
+| Reviewer | `.conductor/wt/<task>/.conductor/results/rev-<task>.md` |
+| Chore | `.conductor/chore/<name>/results/<name>.md` (spawn creates the folder) |
+| Check pane | `.conductor/state/<task>/check.json` |
+| Merge pane | `.conductor/state/<task>/merge.json` |
+
+Before every spawn, advance deletes the files that pane will produce. A rework attempt therefore never reads the first attempt's check, merge or verdict.
+
+**Spawning inside a pass:** for each spawn, advance:
+1. writes the intent under the task lock;
+2. releases the lock;
+3. runs `spawn.ps1`, which can take up to about 15 seconds for agy or claude trust prompts;
+4. takes the lock again to record the address.
+
+`ask.ps1` never takes the task lock, so it is never delayed. Every command line advance builds for a pane (clock, check, merge) uses absolute script paths built from `$PSScriptRoot`.
 
 ### The clock (`sh-pipeline`)
 
@@ -279,16 +352,23 @@ For each task, the pass:
 
 `advance.ps1 -Resume`:
 - updates `job.json.opus` to the current `HC_TERMINAL_ID`;
-- starts a clock if `clock.lock` is free;
+- starts a clock if `clock.lock` is free and no live `sh-pipeline` exists in `hc ls`;
 - prints `status.ps1`.
+
+`advance.ps1 -Plan` also starts the clock at the end. Opus never types the clock command. advance launches it through `spawn.ps1 -Tier shell` with the full path `& '<skill>/scripts/advance.ps1' -Clock -Repo '<repo>'`, which it builds from `$PSScriptRoot`.
+
+`-Plan` refuses if `state/` already has tasks. `-Plan -Add` adds only task files that have no state yet, so Opus can add work mid-job.
 
 ### Spawning and routing
 
 **`reference/roster.json`** is a static table, one entry per tier:
 
 ```text
-{ tier, engine: agy|claude|opencode, model, roles: [], index, privacy: no-train|unknown|trains, code_ok, source, checked }
+{ tiers: [ { tier, engine: agy|claude|opencode, model, roles: [], index, privacy: paid|no-train|unknown|trains, code_ok, source, checked } ],
+  routes: [ { role, size, attempt, tiers: [ordered tier names] } ] }
 ```
+
+`roster.json` is the only machine-read source. `routing.md` explains the same table to Opus in prose.
 
 **v2.0 contents:**
 
@@ -299,7 +379,7 @@ For each task, the pass:
 | `zen-hy` (35) | coder, chore | no-train, per opencode.ai docs 2026-12-04 | yes, with consent |
 | `zen-mimo` (27) | chore | unknown | no |
 | `oc-ultra` / `oc-fast` / `oc-light` / `oc-vision` | chore, vision | trains | no |
-| `claude-sonnet` / `claude-haiku` | ladder last rung | user's plan | yes |
+| `claude-sonnet` / `claude-haiku` | coder (only listed in attempt-2 routes for `security=yes`) | paid plan | yes |
 
 **`roster.ps1`** provides `Select-Tier -Role -Size -Security -Attempt`. It filters the table in this order:
 1. role;
@@ -308,11 +388,11 @@ For each task, the pass:
 4. circuit breakers;
 5. agy quota (from `agy usage`, cached 5 minutes in `state/quota.json`).
 
-Then it takes the first tier in `routing.md`'s list for that role, size and attempt. For example: standard coder `agy-medium, zen-deepseek`; the attempt-2 rung is one level up on the other engine.
+Then it takes the first remaining tier in that role, size and attempt's `routes` entry. If nothing remains, it returns `$null` with the reason (`quota`, `privacy` or `consent`), plus the earliest reset time for `quota`. For example: standard coder `agy-medium, zen-deepseek`; the attempt-2 rung is one level up on the other engine.
 
 **Quota rules:**
 - With agy's five-hour remaining under 20%, work not pinned to agy goes to Zen.
-- With agy at 0% and nothing else eligible, the task waits in `waiting{quota}` until agy's reset time.
+- With agy at 0% and nothing else eligible, the task waits in `waiting{quota}` until agy's reset time. `agy usage` prints one row per limit, ending in an ISO time, for example `Five Hour Limit Remaining 73% 2026-12-06T05:54:55Z`. If parsing fails, the wait is 30 minutes.
 - Claude is used only as the attempt-2 rung for `security=yes` tasks, never as a silent fallback.
 
 **`spawn.ps1` changes:**
@@ -320,6 +400,7 @@ Then it takes the first tier in `routing.md`'s list for that role, size and atte
 - It reads the model from roster.json instead of the tier switch. The engine switch shrinks to agy, claude and opencode; `Test-FreeModel` stays.
 - It passes the parent flags.
 - `rev` is added as a name category (support tab).
+- `-Review <task>` skips the task-file check, reuses `.conductor/wt/<task>`, and writes its own `tasks/rev-<task>.md` from a fixed template: the task file, the diff range `base..tip`, the verdict file path, and "do not edit".
 - `-Chore` puts the worker in `.conductor/chore/<name>/` with only its task file.
 - It copies `project.md` into the worktree.
 - It runs shell panes through the platform's PowerShell.
@@ -331,36 +412,50 @@ A reviewer is spawned for standard and large tasks after a passing check:
   - a large task, or one with `security=yes`: a fresh agy, at the coder's effort or higher;
   - any other task: a no-train tier from a different engine than the coder if one is eligible; otherwise a fresh pane of the same engine.
 - **What it gets:** the task file and `git diff <base>..<tip>`. It runs in the task worktree and is told not to edit.
-- **What it writes:** `.conductor/results/rev-<id>.md` in the worktree. The first line is `pass` or `fail`, then up to 5 findings, each with file:line.
+- **What it writes:** `.conductor/results/rev-<task>.md` in the worktree. The first line is `pass` or `fail`, then up to 5 findings, each with file:line.
 - **Which reviewer reviews which coder is fixed:** an agy coder always gets an agy reviewer on large or security work. This doubles agy use for those tasks only.
 
-### Merge (`merge.ps1 -Task`, run in `sh-mrg-<id>`)
+### Merge (`merge.ps1 -Name <task>`, run in `sh-mrg-<name>`)
 
-1. Take `merge.lock` (it fails if busy, writing `merge.json {result: busy}`).
-2. Check that `conductor/<name>` tip == `approved_tip`, or else `tip_moved`.
-3. In `.conductor/wt/_integration`:
-   1. remove links (`node_modules`, `.venv`, `venv`);
-   2. `git checkout -B _int <user-branch>`;
+`-Name` is kept from v1. `job.json` stores `branch`, the user's branch at `-Plan` time.
+
+1. **Take the lock:** take `merge.lock`. If it's busy, write `merge.json {result: busy}`.
+2. **Check the approval:** check that `conductor/<name>` tip == `approved_tip`; otherwise the result is `tip_moved`.
+3. **Prepare `_integration`:** create `.conductor/wt/_integration` if missing, with `git worktree add --detach`.
+4. **Build and check the squashed change, in `_integration`:**
+   1. remove the links;
+   2. `git checkout -B _int <branch>`;
    3. recreate the links;
-   4. `git merge --squash conductor/<name>`: a non-zero exit means `conflict`;
-   5. run `project.md`'s `check:` (or the task's check if missing): a non-zero exit means `check_failed`;
-   6. `git commit` with the task name and Goal as the message.
-4. In the main repo, `git merge --ff-only _int`. If git refuses because local changes would be overwritten, the result is `user-edits` with the file list.
-5. Write `merge.json`, then release the lock.
+   4. `git merge --squash conductor/<name>`: a non-zero exit means `conflict`, after `git merge --abort` / `git reset --hard`;
+   5. run `project.md`'s `check:` (or the task's check if missing) with a 20-minute timeout: a non-zero exit means `check_failed`;
+   6. `git commit -m "<name>: <Goal line>"`.
+5. **Update the user's branch:** in the main repo, `git merge --ff-only _int`. If git says local changes would be overwritten, the result is `user-edits`, with the file list taken from git's message. If it says the merge isn't a fast-forward, the result is `branch_moved`.
+6. **Finish:** write `merge.json`, then release the lock.
 
 **Rollback:**
-- Before the first merge, the job tag `conductor/start-<job>-<yyyyMMddHHmm>` is set on the user's branch.
+- Before the first merge, the job tag `conductor/start-<job>-<yyyyMMddHHmm>` is set on `branch`.
 - `merge.ps1 -Rollback <name>` reverts one merged task.
 - `merge.ps1 -Rollback -Job` resets to the tag, after confirming with the user.
 
+Without state files (v1-style manual use), `merge.ps1 -Name` takes the current tip as approved, and uses the current branch.
+
 ### Questions (`ask.ps1`)
 
-- **Worker:** `ask.ps1 -Name <me> -Question "..." -Default "..."`. This:
-  - writes `waiting{question}` into the state (through the task lock) and appends to the inbox;
-  - sends `hc send <opus>` only if `claude-status.json` shows more than 10% of the five-hour window left;
-  - prints "Wait. If nobody answers in 15 minutes you will be told to use your default."
-- **Opus:** `ask.ps1 -Answer <name> "..."` sends the answer to the worker and clears the wait.
-- **Timeout:** the clock enforces the 15-minute limit (U4).
+`ask.ps1` never writes `<name>.json`. It finds the main repo with `Get-RepoRoot`, so it works from inside a worktree.
+
+**Worker:** `ask.ps1 -Name <me> -Question "..." -Default "..."`.
+- Writes `state/<name>/question.json` and appends to the inbox.
+- Sends `hc send <opus>` only if `claude-status.json` shows more than 10% of the five-hour window left.
+- Prints "End your turn now and stay open. The answer, or an instruction to use your default after 15 minutes, arrives as your next message."
+- The worker ends its turn. herdr's `hc send` types the reply into its pane as the next input, the same way workers' reports reach Opus today. No sleeping or polling.
+- The worker stays live. The next tick moves the task to `waiting{question}`.
+
+**Opus:** `ask.ps1 -Answer <name> "..."`.
+- Runs `hc send` to the worker with the answer.
+- Writes `state/<name>/answer.json`.
+- The next tick returns the task to its previous state.
+
+A worker that is stuck and has no question writes `STATUS: failed` with the reason, then closes itself. That task goes to `rework`.
 
 ### Inbox and status
 
@@ -370,15 +465,16 @@ A reviewer is spawned for standard and large tasks after a passing check:
 
 ### Platform layer (`scripts/platform.ps1`, dot-sourced)
 
-- `Get-PwshExe`: `powershell` on Windows PowerShell, `pwsh` otherwise.
-- `New-DirLink` / `Remove-DirLink`: a junction on Windows and a symlink on Linux. Removal never follows the link.
-- `Invoke-Native`: runs git or a test command with stderr captured, without PowerShell 5.1 turning stderr into an error. Returns the exit code.
-- `Write-JsonAtomic`: temp file, then replace. Single-item arrays stay arrays.
-- `Read-Json`.
-- `Use-FileLock -Path -Try`: a `[IO.FileStream]` with `FileShare.None`, released when the process dies.
-- `Set-Tls12`.
-- `Get-RepoRoot`: `git rev-parse --git-common-dir`.
-- `Get-ConfigDir`: `~/.config/conductor` on both platforms.
+- **`Get-PwshExe`:** `powershell` on Windows PowerShell; `pwsh` otherwise.
+- **`New-DirLink` / `Remove-DirLink`:** a junction on Windows, a symlink on Linux. Removal deletes the link only and never follows it.
+- **`Invoke-Native -Exe -Args [-Cwd] [-TimeoutSec]`:** returns `{code, out, err}`. Stderr is captured without PowerShell 5.1 turning it into an error. On timeout it kills the process tree and returns code 124.
+- **`Write-JsonAtomic -Path -Object`:** `ConvertTo-Json -Depth 10`; one-item and empty arrays stay arrays; UTF-8 without BOM; written to a temp file, then replaced.
+- **`Read-Json -Path`:** returns `$null` if the file is missing. Empty arrays come back as `@()`.
+- **`Open-FileLock -Path`:** returns an open `[IO.FileStream]` (with `FileShare.None`), or `$null` if busy. Callers dispose it in `finally`. The OS releases it if the process dies.
+- **`Set-Tls12`.**
+- **`Get-RepoRoot -Path`:** the main repo root, even from inside a worktree. It is `Split-Path -Parent` of `git rev-parse --path-format=absolute --git-common-dir`.
+- **`Get-ConfigDir`:** `~/.config/conductor` on both platforms.
+- **`Join-Path`** is used for every path. No literal `\` remains in the scripts.
 
 ## Alternatives Considered
 
@@ -452,7 +548,7 @@ A reviewer is spawned for standard and large tasks after a passing check:
     - Pane exits are `--no-notify`.
     - Opus is messaged only by advance (summaries and exceptions) and by `ask.ps1`.
 *   **Performance**
-    - A tick reads N small JSON files plus one `hc ls`, and finishes in under 2 seconds for 30 tasks.
+    - A tick with no spawns reads N small JSON files plus one `hc ls`, and finishes in under 2 seconds for 30 tasks. Each spawn adds up to about 15 seconds.
     - Checks and merges never run inside a tick.
 *   **Rollout & Rollback**
     - **v2 is built on a `v2` branch in a separate worktree,** not in the installed skill folder, so the orchestrator keeps using v1 scripts during the build.
@@ -497,8 +593,9 @@ The build runs in vertical slices (U10). Each slice ends usable, with v1 still w
 *   **Proposed Changes**: Exercises every platform function in a temp folder:
     - creates and removes a link, and confirms the target survives;
     - one-item array JSON round trip;
-    - a held lock blocks a second `-Try`, and a released lock frees it;
-    - `Invoke-Native` on a command that writes stderr and exits 0.
+    - a held `Open-FileLock` makes a second call return `$null`, and a disposed one frees it;
+    - `Invoke-Native` on a command that writes stderr and exits 0 returns code 0 with the text in `err`, and a timeout returns 124;
+    - `Get-RepoRoot` from inside a worktree returns the main repo.
 
     It also runs `spawn.ps1 -SelfTest`. It exits non-zero on any failure.
 
@@ -507,6 +604,7 @@ The build runs in vertical slices (U10). Each slice ends usable, with v1 still w
 *   **Proposed Changes**:
     - dot-source platform.ps1;
     - replace `Invoke-Git`, the junction code and `powershell` in the shell tier with platform functions;
+    - replace the backslash path handling (`TrimEnd('\')`, `TrimStart('\')`, `'reference\worker.md'`) with `Join-Path` and `[IO.Path]` calls;
     - skip the `docs.json` tiling when not on Windows;
     - remove the line that writes `.conductor/.gitignore`.
 
@@ -516,7 +614,11 @@ The build runs in vertical slices (U10). Each slice ends usable, with v1 still w
 
 #### 5. `setup.ps1` (Modify)
 *   **Type / Scope**: Script.
-*   **Proposed Changes**: a Linux section that checks for `pwsh`, herdr, git and opencode/agy, prints install hints, skips registry edits, and copies the mods to herdr's Linux config path.
+*   **Proposed Changes**:
+    - gate the Windows-only blocks (winget, the `.cmd` installers, `$env:LOCALAPPDATA`, the Registry PATH edits) behind `$IsWindows -or $PSVersionTable.PSEdition -eq 'Desktop'`;
+    - add a Linux section that checks for `pwsh`, herdr, git and opencode/agy and prints install hints;
+    - copy the mods to `$HOME/.config/herdr-app`, the path setup already uses;
+    - replace the four literal `powershell` calls with `Get-PwshExe`.
 
 ### Slice 2: static roster, roles, privacy, chores
 
@@ -533,8 +635,8 @@ The build runs in vertical slices (U10). Each slice ends usable, with v1 still w
     - a tripped breaker is skipped.
 
 #### 8. `reference/routing.md` (Modify)
-*   **Type / Scope**: Docs read by Opus and roster.ps1.
-*   **Proposed Changes**: replace the tier prose with one table of role × size × attempt to an ordered tier list, plus the quota and privacy rules. Keep the ladder text short.
+*   **Type / Scope**: Docs read by Opus.
+*   **Proposed Changes**: replace the tier prose with a readable copy of `roster.json`'s routes (role × size × attempt to an ordered tier list), plus the quota and privacy rules. Keep the ladder text short. Machines read only `roster.json`.
 
 #### 9. `scripts/spawn.ps1` (Modify)
 *   **Type / Scope**: Script.
@@ -554,7 +656,7 @@ The build runs in vertical slices (U10). Each slice ends usable, with v1 still w
 
 #### 11. `scripts/check.ps1` (Create)
 *   **Type / Scope**: Script.
-*   **Proposed Changes**: `-Task <name> [-Timeout 1200]`.
+*   **Proposed Changes**: `-Name <task> [-Timeout 1500]`.
     - Runs the task's `# Check` command in its worktree with `Invoke-Native`.
     - Writes `state/<name>/check.log` and then `check.json {exit, at}`.
     - Kills the command at the timeout (exit 124).
@@ -595,6 +697,8 @@ The build runs in vertical slices (U10). Each slice ends usable, with v1 still w
 *   **Proposed Changes**:
     - the transition table, task locks, intents, deadlines with gap shift, summaries, and inbox sends gated on `claude-status.json`;
     - `-Clock` is the loop under "The clock";
+    - `-Retry <name>` and `-Drop <name>` for Opus, each restarting the clock if needed;
+    - `-All` exits with code 3 when the job is idle;
     - the self-test runs `-All` against fake state and a stubbed `hc` (a function override) for each table row.
 
 #### 17. `scripts/ask.ps1` (Create)
@@ -605,13 +709,19 @@ The build runs in vertical slices (U10). Each slice ends usable, with v1 still w
 *   **Type / Scope**: Worker rules.
 *   **Proposed Changes**:
     - Done means: write `.conductor/results/<name>.md` whose first line is `STATUS: done|blocked|failed`, then `hc kill <name>`. No `hc send` for done.
-    - Questions go through `ask.ps1`.
+    - Questions go through `ask.ps1`. After it runs, end your turn and stay open: the answer arrives as your next message.
+    - Stuck with no question: write `STATUS: failed` with the reason, then `hc kill <name>`.
     - Reviewers: never edit; write the verdict file.
 
 #### 19. `SKILL.md` (Modify)
 *   **Type / Scope**: Orchestrator instructions.
 *   **Proposed Changes**:
-    - Sections 4–6 become: write tasks with `# Meta`, run `advance.ps1 -Plan`, start the clock (`spawn.ps1 -Name sh-pipeline -Tier shell -Command "advance.ps1 -Clock"`), end the turn, and handle inbox messages.
+    - Sections 4–6 become:
+      1. write `.conductor/project.md` with its `check:` line;
+      2. write tasks with `# Meta`, `# Files` and `# Check`;
+      3. run `advance.ps1 -Plan`, which also starts the clock;
+      4. end the turn;
+      5. handle inbox messages (`status.ps1 -Inbox`, `ask.ps1 -Answer`, `-Plan -Add`, and drop or rewrite failed tasks).
     - Remove per-report review and merge.
     - Resume runs `advance.ps1 -Resume`.
     - Add a prerequisites table (herdr, git, PowerShell, agy or OpenCode, Zen consent).
