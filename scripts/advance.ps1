@@ -134,6 +134,9 @@ function Write-TaskState {
     [Parameter(Mandatory)]$State
   )
   Assert-TaskStateValid $State
+  # since = when the task entered its current state; stamp it here so every transition gets it.
+  $old = if (Test-Path -LiteralPath $Path) { Read-Json -Path $Path } else { $null }
+  if ($old -and [string]$old.state -ne [string]$State.state) { Set-Prop $State 'since' ([DateTime]::UtcNow.ToString('o')) }
   $normalized = Format-TaskStateArrays $State
   Write-JsonAtomic -Path $Path -Object $normalized
 }

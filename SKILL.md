@@ -56,7 +56,7 @@ Write each task to `.conductor/tasks/<name>.md`. Names use `<category>-<suffix>`
 ```
 
 - `# Files`: one repo-relative forward-slash path or glob per line (changes outside it are reverted/moved).
-- `# Check`: first non-empty line under the heading is the command.
+- `# Check`: first non-empty line under the heading is the command. It runs as a PowerShell command line in the worktree, so write plain PowerShell (`$l = Get-Content x.txt; if (...) { exit 1 }`) or call a tool (`python -m pytest -q`). Never wrap it in `powershell -Command "..."`: the outer shell expands `$` first.
 
 ## 5. Run the pipeline
 
