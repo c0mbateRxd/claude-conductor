@@ -1,22 +1,36 @@
 # setup.ps1 - installs and sets up everything the conductor skill needs. Safe to re-run.
-# Runs on the PowerShell built into Windows (5.1). No Node.js, npm or PowerShell 7 needed. From cmd:
-#   powershell -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%\.claude\skills\conductor\setup.ps1"
+# Runs on Windows PowerShell 5.1, PowerShell 7 on Windows and pwsh on Linux. No Node.js or npm needed.
+# From cmd: powershell -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%\.claude\skills\conductor\setup.ps1"
+param(
+  [string]$ZenConsent = ''  # yes|no: answer the OpenCode Zen consent question without a prompt
+)
 $ErrorActionPreference = 'Continue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $Utf8 = New-Object Text.UTF8Encoding $false  # files are written without a BOM
 $Context7 = 'https://mcp.context7.com/mcp'  # up-to-date library docs for workers (agy, OpenCode; Claude workers get worker-mcp.json). Never added to Opus.
+$Windows = $PSVersionTable.PSEdition -eq 'Desktop' -or $IsWindows  # $IsWindows only exists in PowerShell 6+
+. (Join-Path $PSScriptRoot 'scripts/platform.ps1')
 function Say($m, $c = 'Gray') { Write-Host $m -ForegroundColor $c }
 function Has($cmd) { [bool](Get-Command $cmd -ErrorAction SilentlyContinue) }
 function Read-Text($p) { [IO.File]::ReadAllText($p) }
 function Write-Text($p, $t) { [IO.File]::WriteAllText($p, $t, $Utf8) }
+# OpenCode Zen consent, required before any code goes to its two free models (roster.ps1 reads this file).
+function Write-ZenConsent($allowed) {
+  $dir = Join-Path $HOME '.config/conductor'
+  New-Item -ItemType Directory -Force $dir | Out-Null
+  Write-JsonAtomic (Join-Path $dir 'consent.json') ([pscustomobject]@{ 'opencode-zen' = [pscustomobject]@{ allowed = $allowed; at = (Get-Date).ToUniversalTime().ToString('o') } })
+}
+if ($ZenConsent -and $ZenConsent -notin @('yes', 'no')) { Say '-ZenConsent must be yes or no.' Red; exit 1 }
 
 # Installers change PATH in the registry; reload it so later steps find the new tools.
 function Update-Path {
+  if (-not $Windows) { return }
   $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
   foreach ($d in "$HOME\.local\bin", "$env:LOCALAPPDATA\Programs\opencode") { if ((Test-Path $d) -and ($env:Path -split ';') -notcontains $d) { $env:Path += ";$d" } }
 }
 # Append to the user PATH, keeping its %VARIABLES% unexpanded.
 function Add-UserPath($dir) {
+  if (-not $Windows) { return }
   $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
   $raw = [string]$k.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
   if (($raw -split ';') -notcontains $dir) { $k.SetValue('Path', (@($raw.TrimEnd(';'), $dir) | Where-Object { $_ }) -join ';', 'ExpandString') }
@@ -25,6 +39,7 @@ function Add-UserPath($dir) {
 }
 # Playwright MCP (browser tools for workers) is optional: it needs Node.js 20+ (npx) and Edge or Chrome.
 function Get-Browser {
+  if (-not $Windows) { return }
   foreach ($b in @(@('msedge', "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"), @('msedge', "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"), @('msedge', "$env:LOCALAPPDATA\Microsoft\Edge\Application\msedge.exe"),
                    @('chrome', "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"), @('chrome', "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe"), @('chrome', "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe"))) {
     if (Test-Path $b[1]) { return $b }
@@ -33,9 +48,13 @@ function Get-Browser {
 $Browser = Get-Browser
 $Playwright = if ((Has 'npx') -and $Browser) { @('@playwright/mcp@latest', '--browser', $Browser[0], '--executable-path', $Browser[1], '--headless', '--isolated') }
 function Get-File($url, $out) { curl.exe -fsSL -o $out $url; $LASTEXITCODE -eq 0 }
-function Install-Cmd($url) { $f = Join-Path $env:TEMP 'conductor-install.cmd'; if (Get-File $url $f) { & $f; Remove-Item $f -ErrorAction SilentlyContinue } }
+function Install-Cmd($url) {
+  if (-not $Windows) { return }
+  $f = Join-Path $env:TEMP 'conductor-install.cmd'; if (Get-File $url $f) { & $f; Remove-Item $f -ErrorAction SilentlyContinue }
+}
 # OpenCode's official standalone build (no Node/npm): unzip opencode.exe and put it on PATH.
 function Install-OpenCode {
+  if (-not $Windows) { return }
   $dir = Join-Path $env:LOCALAPPDATA 'Programs\opencode'; $zip = Join-Path $env:TEMP 'opencode.zip'
   $builds = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { @('arm64') } else { @('x64', 'x64-baseline') }  # baseline: older CPUs
   foreach ($b in $builds) {
@@ -46,24 +65,43 @@ function Install-OpenCode {
   }
 }
 
-Say "`n== 1/7 Tools (installs whatever is missing)" Cyan
+Say "`n== 1/7 Tools (Windows: installs whatever is missing; Linux: checks and prints install hints)" Cyan
 Update-Path
-$tools = [ordered]@{
-  'herdr-app' = { powershell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://releases.herdr.dev/app/install.ps1 | iex' }  # Herdr's official installer
-  'git'       = { if (Has 'winget') { winget install --id Git.Git -e --silent --accept-package-agreements --accept-source-agreements } else { Say '           winget missing: install Git from https://git-scm.com/download/win' Yellow } }
-  'claude'    = { Install-Cmd 'https://claude.ai/install.cmd' }
-  'agy'       = { Install-Cmd 'https://antigravity.google/cli/install.cmd' }
-  'opencode'  = { Install-OpenCode }
-}
 $missing = @()
-foreach ($t in $tools.Keys) {
-  if (Has $t) { Say "  ok       $t" Green; continue }
-  Say "  install  $t ..." Yellow
-  & $tools[$t]; Update-Path
-  if (Has $t) { Say "  ok       $t (installed)" Green } else { Say "  FAILED   $t" Red; $missing += $t }
+if (-not $Windows) {
+  # Linux: install nothing, print hints. Required: pwsh, herdr-app, git, hc; the rest are optional.
+  $hints = [ordered]@{
+    'pwsh'      = 'https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-linux'
+    'herdr-app' = 'https://herdr.dev/download'
+    'git'       = 'your package manager, for example: sudo apt install git'
+    'opencode'  = 'https://opencode.ai/docs/'
+    'agy'       = 'https://antigravity.google/cli'
+  }
+  foreach ($t in $hints.Keys) {
+    if (Has $t) { Say "  ok       $t" Green; continue }
+    Say "  MISSING  $t - install: $($hints[$t])" Yellow; $missing += $t
+  }
+  if (-not (Has 'claude')) { Say "  MISSING  claude - install Claude Code from curl -fsSL https://claude.ai/install.sh | bash" Yellow; $missing += 'claude' }
+  if (-not (Has 'hc')) { $missing += 'hc' }
+  if ($missing | Where-Object { $_ -in 'claude', 'herdr-app', 'git', 'pwsh', 'hc' }) { Say "`nClaude Code, Herdr, git, pwsh and hc are required. Install them, then run setup again." Red; exit 1 }
 }
-if (-not (Has 'hc')) { $missing += 'hc' }
-if ($missing | Where-Object { $_ -in 'claude', 'herdr-app', 'hc' }) { Say "`nClaude Code and the Herdr app are required. Fix the errors above, open a NEW cmd window and run setup again." Red; exit 1 }
+else {
+  $tools = [ordered]@{
+    'herdr-app' = { & (Get-PwshExe) -NoProfile -ExecutionPolicy Bypass -Command 'irm https://releases.herdr.dev/app/install.ps1 | iex' }  # Herdr's official installer
+    'git'       = { if (Has 'winget') { winget install --id Git.Git -e --silent --accept-package-agreements --accept-source-agreements } else { Say '           winget missing: install Git from https://git-scm.com/download/win' Yellow } }
+    'claude'    = { Install-Cmd 'https://claude.ai/install.cmd' }
+    'agy'       = { Install-Cmd 'https://antigravity.google/cli/install.cmd' }
+    'opencode'  = { Install-OpenCode }
+  }
+  foreach ($t in $tools.Keys) {
+    if (Has $t) { Say "  ok       $t" Green; continue }
+    Say "  install  $t ..." Yellow
+    & $tools[$t]; Update-Path
+    if (Has $t) { Say "  ok       $t (installed)" Green } else { Say "  FAILED   $t" Red; $missing += $t }
+  }
+  if (-not (Has 'hc')) { $missing += 'hc' }
+  if ($missing | Where-Object { $_ -in 'claude', 'herdr-app', 'hc' }) { Say "`nClaude Code and the Herdr app are required. Fix the errors above, open a NEW cmd window and run setup again." Red; exit 1 }
+}
 
 Say "`n== 2/7 Claude Code plugins (ponytail, unslop, elephant-goldfish)" Cyan
 $plugins = @(
@@ -111,8 +149,29 @@ if (Has 'opencode') {
     $dst = Join-Path $HOME '.config/opencode/skills'
     New-Item -ItemType Directory -Force $dst | Out-Null
     Copy-Item $src $dst -Recurse -Force
-    Say "  ok       unslop skill -> $dst\unslop" Green
+    Say "  ok       unslop skill -> $(Join-Path $dst 'unslop')" Green
   } else { Say "  skipped  unslop (not found in Claude's plugin cache)" Yellow }
+  # Consent to send project code to OpenCode Zen's two free models (roster.ps1 refuses them without it).
+  $cf = Join-Path $HOME '.config/conductor/consent.json'
+  $cz = $null
+  if (Test-Path $cf) { try { $cz = (Read-Text $cf) | ConvertFrom-Json -ErrorAction Stop } catch { } }
+  if ($cz -and $cz.'opencode-zen') {
+    Say "  ok       OpenCode Zen consent: $(if ($cz.'opencode-zen'.allowed) { 'allowed' } else { 'not allowed' })" Green
+  }
+  elseif ($ZenConsent) {
+    Write-ZenConsent ($ZenConsent -eq 'yes')
+    Say "  set      OpenCode Zen consent: $ZenConsent" Green
+  }
+  elseif ([Console]::IsInputRedirected) {
+    Say "  skipped  OpenCode Zen consent (run setup with -ZenConsent yes|no)" Yellow
+  }
+  else {
+    Say "  OpenCode Zen's free models deepseek-v4.1-flash-free and hy4-flash-free are documented as zero-retention, no training (opencode.ai/docs/console/models)."
+    Say "  OpenCode's terms let it use content from unpaid accounts to improve its own service. Allow conductor to send project code to these two models? (y/N)"
+    $yes = [bool]((Read-Host '  >') -match '^(y|yes)$')
+    Write-ZenConsent $yes
+    Say "  set      OpenCode Zen consent: $(if ($yes) { 'yes' } else { 'no' })" Green
+  }
 } else { Say "  skipped (opencode not installed)" Yellow }
 
 Say "`n== 5/7 Claude settings: subagents never run on Opus + plan usage for the status bar" Cyan
@@ -187,14 +246,14 @@ Say "`n== 7/7 OpenRouter free limit (optional: 50/day, or 1000/day once 10 credi
 $kf = Join-Path $HOME '.config/conductor/openrouter.key'
 if (-not (Test-Path $kf) -and -not $env:OPENROUTER_API_KEY -and -not [Console]::IsInputRedirected) {
   Say '  Paste your OpenRouter key so conductor can check your daily free limit (Enter to skip):'
-  powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'scripts/openrouter-check.ps1') -SetKey | ForEach-Object { Say "  $_" Green }
+  & (Get-PwshExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'scripts/openrouter-check.ps1') -SetKey | ForEach-Object { Say "  $_" Green }
 }
 else {
-  powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'scripts/openrouter-check.ps1') | ForEach-Object { Say "  $_" Green }
+  & (Get-PwshExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'scripts/openrouter-check.ps1') | ForEach-Object { Say "  $_" Green }
 }
 
 Say "`n== Self-test" Cyan
-powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'scripts/spawn.ps1') -SelfTest
+& (Get-PwshExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'scripts/spawn.ps1') -SelfTest
 
 if ($missing) { Say "`nNot installed: $($missing -join ', '). Fix the errors above and run setup again." Yellow }
 Say "`nNext: log in once to claude and agy if you haven't, open the Herdr app, and run this setup again." Cyan

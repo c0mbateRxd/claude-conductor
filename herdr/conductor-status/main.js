@@ -46,7 +46,10 @@ export default class ConductorStatus extends View {
     cx.spawn(async (cx) => {
       try {
         const script = `${home()}/.claude/skills/conductor/scripts/openrouter-check.ps1`;
-        const r = await exec("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script], { timeout: 30000 });
+        const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script];
+        let r;
+        try { r = await exec("powershell", args, { timeout: 30000 }); }  // Windows PowerShell 5.1
+        catch { r = await exec("pwsh", args, { timeout: 30000 }); }      // PowerShell 7 on Linux or Windows
         const m = r.stdout.match(/(\d+) free requests\/day, (\d+) left/);
         this.or = m ? { limit: Number(m[1]), left: Number(m[2]) } : { limit: 50, nokey: /no key/.test(r.stdout), unknown: !/no key/.test(r.stdout) };
       } catch { this.or = null; }
