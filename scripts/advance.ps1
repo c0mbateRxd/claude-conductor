@@ -19,6 +19,7 @@ $_advSelfTest = [bool]$SelfTest
 $SelfTest = $_advSelfTest
 $script:AdvanceScriptDir = $PSScriptRoot
 $script:AdvanceScriptPath = $PSCommandPath
+$script:OutcomesPath = Join-Path (Get-ConfigDir) 'outcomes.jsonl'
 
 function Get-Prop($Obj, [string]$Name, $Default = $null) {
   if ($null -eq $Obj) { return $Default }
@@ -103,6 +104,7 @@ function New-TaskState {
     state        = $State
     prev_state   = $null
     since        = $now
+    spawned_at   = $null
     deadline     = $null
     attempt      = 1
     pane_tries   = 0
@@ -942,6 +944,80 @@ function Get-MergeCommandString([string]$TaskName) {
   "& '$(Escape-PsSingleQuote $mrg)' -Name $TaskName"
 }
 
+function Get-TierModel([string]$Tier) {
+  if ([string]::IsNullOrWhiteSpace($Tier)) { return $null }
+  try {
+    $roster = Get-RosterData
+    if ($roster -and $roster.tiers) {
+      $tObj = $roster.tiers | Where-Object { $_.tier -eq $Tier } | Select-Object -First 1
+      if ($tObj) {
+        $m = Get-Prop $tObj 'model'
+        if ($m) { return [string]$m }
+      }
+    }
+  } catch {}
+  return $null
+}
+
+function Add-TaskAttempt {
+  param(
+    [Parameter(Mandatory)]$State,
+    [Parameter(Mandatory)][string]$RepoName,
+    [AllowNull()][string]$Tier,
+    [Parameter(Mandatory)][string]$Result,
+    [AllowNull()][string]$Class,
+    [Parameter(Mandatory)][datetime]$Now,
+    [AllowNull()][string]$MergeSha
+  )
+  $utcNow = $Now.ToUniversalTime()
+  $nowIso = $utcNow.ToString('o')
+  $tierVal = if ([string]::IsNullOrWhiteSpace($Tier)) { $null } else { $Tier }
+  $classVal = if ([string]::IsNullOrWhiteSpace($Class)) { $null } else { $Class }
+  $model = Get-TierModel $tierVal
+  $seconds = $null
+  $spawnedDt = ConvertTo-UtcDateTime (Get-Prop $State 'spawned_at')
+  if ($null -ne $spawnedDt) {
+    $seconds = [int][Math]::Max(0, [Math]::Round(($utcNow - $spawnedDt).TotalSeconds))
+  }
+
+  $entryObj = [ordered]@{
+    tier    = $tierVal
+    model   = $model
+    result  = $Result
+    class   = $classVal
+    at      = $nowIso
+    seconds = $seconds
+  }
+  if ($PSBoundParameters.ContainsKey('MergeSha')) { $entryObj['merge_sha'] = $MergeSha }
+  $attempts = @(Get-Prop $State 'attempts' @()) + @([pscustomobject]$entryObj)
+  Set-Prop $State 'attempts' $attempts
+
+  try {
+    if ($script:OutcomesPath) {
+      $dir = Split-Path -Parent $script:OutcomesPath
+      if ($dir -and -not (Test-Path -LiteralPath $dir)) {
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+      }
+      $outcome = [pscustomobject][ordered]@{
+        at      = $nowIso
+        repo    = $RepoName
+        task    = [string](Get-Prop $State 'name' '')
+        tier    = $tierVal
+        model   = $model
+        role    = [string](Get-Prop $State 'role' '')
+        size    = [string](Get-Prop $State 'size' '')
+        attempt = [int](Get-Prop $State 'attempt' 1)
+        result  = $Result
+        class   = $classVal
+        seconds = $seconds
+      }
+      $line = ($outcome | ConvertTo-Json -Compress) + "`n"
+      $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+      [IO.File]::AppendAllText($script:OutcomesPath, $line, $utf8NoBom)
+    }
+  } catch {}
+}
+
 function Set-NoTierOutcome {
   param($State, [string]$TaskPath, [string]$StateDir, $Job, [string]$Reason, [string]$Until, [string]$WaitingPrevState, [datetime]$Now, [switch]$ResetAttempt, [string]$Message)
   $nowIso = $Now.ToString('o')
@@ -975,8 +1051,8 @@ function Set-NoTierOutcome {
   } else {
     "No eligible tier ($Reason)."
   }
-  $attempts = @(Get-Prop $State 'attempts' @()) + @([pscustomobject]@{ tier = $null; result = 'failed'; class = 'no_tier'; at = $nowIso })
-  Set-Prop $State 'attempts' $attempts
+  $repoName = Split-Path -Leaf (Split-Path -Parent (Split-Path -Parent $StateDir))
+  Add-TaskAttempt -State $State -RepoName $repoName -Tier $null -Result 'failed' -Class 'no_tier' -Now $Now
   Set-Prop $State 'state' 'failed'
   Set-Prop $State 'prev_state' $null
   Set-Prop $State 'since' $nowIso
@@ -999,8 +1075,7 @@ function Invoke-RateLimitReroute {
     $breakerUntil = Get-BreakerUntil -Tier $failedTier -Text $ReadOut -Now $Now
     Set-Breaker -Tier $failedTier -Until $breakerUntil
   }
-  $attempts = @(Get-Prop $State 'attempts' @()) + @([pscustomobject]@{ tier = $failedTier; result = 'rate_limited'; class = 'rate_limited'; at = $nowIso })
-  Set-Prop $State 'attempts' $attempts
+  Add-TaskAttempt -State $State -RepoName (Split-Path -Leaf $Root) -Tier $failedTier -Result 'rate_limited' -Class 'rate_limited' -Now $Now
 
   $att = [int](Get-Prop $State 'attempt' 1)
   $sec = [bool](Get-Prop $State 'security' $false)
@@ -1015,6 +1090,7 @@ function Invoke-RateLimitReroute {
         Set-Prop $s 'state' 'spawned'
         Set-Prop $s 'prev_state' $null
         Set-Prop $s 'since' $nowIso
+        Set-Prop $s 'spawned_at' $nowIso
         Set-Prop $s 'deadline' (Get-StateDeadline -State 'spawned' -Size $s.size -Now $Now)
         Set-Prop $s 'pane_tries' 0
         Set-Prop $s 'pane' $targetPane
@@ -1050,8 +1126,7 @@ function Enter-ReworkState {
   param($State, [string]$TaskPath, [string]$Root, [string]$Class, [string]$Tier, [string]$Detail, [datetime]$Now)
   $nowIso = $Now.ToString('o')
   Save-ReworkFailureNote -Root $Root -TaskName $State.name -Class $Class -Detail $Detail
-  $attempts = @(Get-Prop $State 'attempts' @()) + @([pscustomobject]@{ tier = $Tier; result = 'failed'; class = $Class; at = $nowIso })
-  Set-Prop $State 'attempts' $attempts
+  Add-TaskAttempt -State $State -RepoName (Split-Path -Leaf $Root) -Tier $Tier -Result 'failed' -Class $Class -Now $Now
   Set-Prop $State 'state' 'rework'
   Set-Prop $State 'prev_state' $null
   Set-Prop $State 'since' $nowIso
@@ -1069,8 +1144,8 @@ function Enter-ReworkState {
 function Fail-TaskInfra {
   param($State, [string]$TaskPath, [string]$StateDir, $Job, [string]$Tier, [string]$Message, [datetime]$Now)
   $nowIso = $Now.ToString('o')
-  $attempts = @(Get-Prop $State 'attempts' @()) + @([pscustomobject]@{ tier = $Tier; result = 'failed'; class = 'infra'; at = $nowIso })
-  Set-Prop $State 'attempts' $attempts
+  $repoName = Split-Path -Leaf (Split-Path -Parent (Split-Path -Parent $StateDir))
+  Add-TaskAttempt -State $State -RepoName $repoName -Tier $Tier -Result 'failed' -Class 'infra' -Now $Now
   Set-Prop $State 'state' 'failed'
   Set-Prop $State 'prev_state' $null
   Set-Prop $State 'since' $nowIso
@@ -1171,12 +1246,14 @@ function Step-IntentRecovery {
   switch ($act) {
     'spawn_coder' {
       $State.state = 'spawned'; $State.prev_state = $null; $State.since = $nowIso
+      Set-Prop $State 'spawned_at' (Get-Prop $intent 'at' $nowIso)
       $State.deadline = Get-StateDeadline -State 'spawned' -Size $State.size -Now $Now
       $State.pane = $tgt; $State.address = $addr; $State.pane_tries = 0
       if (Get-Prop $intent 'tier') { $State.tier = $intent.tier }
     }
     'spawn_rework' {
       $State.state = 'spawned'; $State.prev_state = $null; $State.since = $nowIso
+      Set-Prop $State 'spawned_at' (Get-Prop $intent 'at' $nowIso)
       $State.deadline = Get-StateDeadline -State 'spawned' -Size $State.size -Now $Now
       $State.attempt = 2; $State.pane = $tgt; $State.address = $addr; $State.pane_tries = 0
       if (Get-Prop $intent 'tier') { $State.tier = $intent.tier }
@@ -1234,6 +1311,7 @@ function Step-TodoState {
       Set-Prop $s 'state' 'spawned'
       Set-Prop $s 'prev_state' $null
       Set-Prop $s 'since' $nowIso
+      Set-Prop $s 'spawned_at' $nowIso
       Set-Prop $s 'deadline' (Get-StateDeadline -State 'spawned' -Size $s.size -Now $Now)
       Set-Prop $s 'attempt' 1
       Set-Prop $s 'pane_tries' 0
@@ -1258,8 +1336,7 @@ function Step-SpawnedState {
         $statusWord = $Matches[1]
         if ($statusWord -eq 'done') {
           if ((Get-Prop $State 'kind') -eq 'chore') {
-            $attempts = @(Get-Prop $State 'attempts' @()) + @([pscustomobject]@{ tier = $State.tier; result = 'done'; class = $null; at = $nowIso })
-            Set-Prop $State 'attempts' $attempts
+            Add-TaskAttempt -State $State -RepoName (Split-Path -Leaf $Root) -Tier $State.tier -Result 'done' -Class $null -Now $Now
             Set-Prop $State 'state' 'closed'
             Set-Prop $State 'prev_state' $null
             Set-Prop $State 'since' $nowIso
@@ -1579,8 +1656,7 @@ function Step-MergingState {
         foreach ($p in @($State.name, "$($State.name)-r2", "rev-$($State.name)", "sh-chk-$($State.name)", $mrgPane)) {
           Remove-GonePane $p
         }
-        $attempts = @(Get-Prop $State 'attempts' @()) + @([pscustomobject]@{ tier = $State.tier; result = 'merged'; class = $null; at = $nowIso; merge_sha = $sha })
-        Set-Prop $State 'attempts' $attempts
+        Add-TaskAttempt -State $State -RepoName (Split-Path -Leaf $Root) -Tier $State.tier -Result 'merged' -Class $null -Now $Now -MergeSha $sha
         Set-Prop $State 'merged_sha' $sha
         Set-Prop $State 'state' 'merged'
         Set-Prop $State 'prev_state' $null
@@ -1736,6 +1812,7 @@ function Step-ReworkState {
       Set-Prop $s 'state' 'spawned'
       Set-Prop $s 'prev_state' $null
       Set-Prop $s 'since' $nowIso
+      Set-Prop $s 'spawned_at' $nowIso
       Set-Prop $s 'deadline' (Get-StateDeadline -State 'spawned' -Size $s.size -Now $Now)
       Set-Prop $s 'attempt' 2
       Set-Prop $s 'pane_tries' 0
@@ -2012,6 +2089,7 @@ function Invoke-Retry {
     Set-Prop $st 'state' 'todo'
     Set-Prop $st 'prev_state' $null
     Set-Prop $st 'since' ([DateTime]::UtcNow.ToString('o'))
+    Set-Prop $st 'spawned_at' $null
     Set-Prop $st 'deadline' $null
     Set-Prop $st 'attempt' 1
     Set-Prop $st 'pane_tries' 0
@@ -2058,6 +2136,7 @@ function Invoke-Drop {
     Set-Prop $st 'state' 'dropped'
     Set-Prop $st 'prev_state' $null
     Set-Prop $st 'since' ([DateTime]::UtcNow.ToString('o'))
+    Set-Prop $st 'spawned_at' $null
     Set-Prop $st 'deadline' $null
     Set-Prop $st 'pane_tries' 0
     Set-Prop $st 'pane' $null
@@ -2077,6 +2156,7 @@ function Invoke-AdvanceSelfTest {
   $tmp = Join-Path ([IO.Path]::GetTempPath()) "conductor-advance-$([guid]::NewGuid().ToString('N'))"
   $prevHc = $env:HC_TERMINAL_ID
   $prevCfg = $env:CONDUCTOR_CONFIG_DIR
+  $prevOutcomesPath = $script:OutcomesPath
   $mock = [pscustomobject]@{
     live      = New-Object 'System.Collections.Generic.List[object]'
     readOut   = @{}
@@ -2149,6 +2229,7 @@ function Invoke-AdvanceSelfTest {
     $cfgDir = Join-Path $tmp 'cfg'
     New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
     $env:CONDUCTOR_CONFIG_DIR = $cfgDir
+    $script:OutcomesPath = Join-Path $cfgDir 'outcomes.jsonl'
     Write-JsonAtomic -Path (Join-Path $cfgDir 'consent.json') -Object @{ 'opencode-zen' = @{ allowed = $true; at = '2026-12-06T00:00:00Z' } }
 
     $repo = Join-Path $tmp 'repo'
@@ -2386,6 +2467,14 @@ function Invoke-AdvanceSelfTest {
     $sb = Read-TaskState -Path (Join-Path $pState 'code-b.json')
     Assert-True ($sa.state -eq 'merged' -and $sa.merged_sha -eq 'a222222') 'code-a should be merged'
     Assert-True ($sb.state -eq 'spawned' -and $sb.pane -eq 'code-b') "code-b should spawn after code-a merged, got $($sb.state)"
+    $mergedAttemptA = @($sa.attempts | Where-Object { $_.result -eq 'merged' }) | Select-Object -First 1
+    Assert-True ($null -ne $mergedAttemptA -and (Test-HasProp $mergedAttemptA 'model') -and -not [string]::IsNullOrWhiteSpace([string]$mergedAttemptA.model)) 'merged attempt entry in state must have model'
+    Assert-True (Test-Path -LiteralPath $script:OutcomesPath -PathType Leaf) 'outcomes.jsonl should exist after pipeline scenario'
+    $outcomeLines = @([IO.File]::ReadAllLines($script:OutcomesPath) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    Assert-True ($outcomeLines.Count -ge 1) 'outcomes.jsonl must have at least one line'
+    $firstOutcome = $outcomeLines[0] | ConvertFrom-Json
+    Assert-True ((Test-HasProp $firstOutcome 'tier') -and (Test-HasProp $firstOutcome 'result') -and (Test-HasProp $firstOutcome 'seconds')) 'outcomes.jsonl entry must have tier, result, and seconds keys'
+    Assert-True ($firstOutcome.repo -eq (Split-Path -Leaf $pipeRepo)) 'outcomes.jsonl repo must be folder name only'
 
     # Case 5b & 6 (standard task -> reviewing -> pass -> reviewed):
     $wtB = New-FakeWt 'code-b'
@@ -2933,6 +3022,7 @@ function Invoke-AdvanceSelfTest {
   } finally {
     $env:HC_TERMINAL_ID = $prevHc
     $env:CONDUCTOR_CONFIG_DIR = $prevCfg
+    $script:OutcomesPath = $prevOutcomesPath
     if (Test-Path -LiteralPath $tmp) {
       Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
     }
