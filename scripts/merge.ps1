@@ -77,8 +77,14 @@ function Remove-TaskWorktree([string]$Top, [string]$Wt, [string]$Branch) {
   return (-not (Test-Path -LiteralPath $Wt))
 }
 
+function Test-GitWorktree([string]$Dir) {
+  if (-not (Test-Path -LiteralPath (Join-Path $Dir '.git') -PathType Leaf)) { return $false }
+  $r = Invoke-Native -Exe 'git' -Args @('rev-parse', '--git-dir') -Cwd $Dir
+  return ($r.code -eq 0 -and $r.out.Trim() -match '[/\\]worktrees[/\\]')
+}
+
 function Reset-IntegrationWt([string]$IntWt) {
-  if (-not (Test-Path -LiteralPath $IntWt)) { return }
+  if (-not (Test-GitWorktree $IntWt)) { return }
   Remove-DepLinks $IntWt
   [void](Invoke-Native -Exe 'git' -Args @('merge', '--abort') -Cwd $IntWt)
   [void](Invoke-Native -Exe 'git' -Args @('reset', '--hard', '-q') -Cwd $IntWt)
@@ -140,7 +146,7 @@ function Invoke-CheckCommand([string]$Command, [string]$Cwd) {
   Invoke-Native -Exe $exe -Args $cmdArgs -Cwd $Cwd -TimeoutSec 1200
 }
 
-function Write-MergeResult([string]$Path, [string]$Result, [string]$Sha, [string[]]$Files) {
+function Write-MergeResult([string]$Path, [string]$Result, $Sha, [string[]]$Files) {
   $obj = [ordered]@{
     result = $Result
     sha    = $Sha
@@ -152,7 +158,7 @@ function Write-MergeResult([string]$Path, [string]$Result, [string]$Sha, [string
 
 function Parse-UserEdits([string]$Out, [string]$Err) {
   $combined = @($Err, $Out) -join "`n"
-  if ($combined -notmatch 'would be overwritten|not uptodate|uncommitted changes|your index') {
+  if ($combined -notmatch 'would be overwritten|not uptodate|uncommitted changes|your index|not concluded|unmerged files') {
     return $null
   }
   $files = @()
@@ -206,7 +212,7 @@ function Ensure-JobTag([string]$Top, [string]$JobPath, $JobObj, [string]$TargetB
     $tagName = "$tagName-$((Get-Date).ToString('ss'))"
   }
 
-  $tagRes = Invoke-Native -Exe 'git' -Args @('tag', $tagName, $TargetBranch) -Cwd $Top
+  $tagRes = Invoke-Native -Exe 'git' -Args @('tag', $tagName, "refs/heads/$TargetBranch") -Cwd $Top
   if ($tagRes.code -ne 0) { throw "Failed to create job tag ${tagName}: $($tagRes.err)" }
 
   $JobObj | Add-Member -NotePropertyName 'tag' -NotePropertyValue $tagName -Force
@@ -227,13 +233,14 @@ function Invoke-TaskRollback([string]$Top, [string]$CondDir, [string]$StateDir, 
     if ($null -ne $taskState -and $taskState.PSObject.Properties['merged_sha'] -and -not [string]::IsNullOrWhiteSpace([string]$taskState.merged_sha)) {
       $sha = [string]$taskState.merged_sha
     }
+    $mergeRec = $null
     if (-not $sha) {
       $mergeRec = Read-Json -Path (Join-Path $StateDir (Join-Path $base 'merge.json'))
       if ($null -ne $mergeRec -and $mergeRec.result -eq 'merged' -and -not [string]::IsNullOrWhiteSpace([string]$mergeRec.sha)) {
         $sha = [string]$mergeRec.sha
       }
     }
-    if (-not $sha) {
+    if (-not $sha -and $null -eq $taskState -and $null -eq $mergeRec) {
       $esc = [regex]::Escape($base)
       $logRes = Invoke-Native -Exe 'git' -Args @('log', '--extended-regexp', "--grep=^${esc}:", '--format=%H%x09%s') -Cwd $Top
       if ($logRes.code -eq 0 -and -not [string]::IsNullOrWhiteSpace($logRes.out)) {
@@ -251,6 +258,15 @@ function Invoke-TaskRollback([string]$Top, [string]$CondDir, [string]$StateDir, 
       return @{ code = 1; msg = "Nothing to rollback for $base (no merged SHA found)" }
     }
 
+    $rh = Invoke-Native -Exe 'git' -Args @('rev-parse', '--git-path', 'REVERT_HEAD') -Cwd $Top
+    $rhPath = if ($rh.code -eq 0 -and -not [string]::IsNullOrWhiteSpace($rh.out)) {
+      $p = $rh.out.Trim()
+      if ([IO.Path]::IsPathRooted($p)) { $p } else { Join-Path $Top $p }
+    } else { $null }
+    if ($rhPath -and (Test-Path -LiteralPath $rhPath)) {
+      return @{ code = 1; msg = "Rollback failed for ${base}: revert already in progress" }
+    }
+
     $parentsRes = Invoke-Native -Exe 'git' -Args @('rev-list', '--parents', '-n', '1', $sha) -Cwd $Top
     if ($parentsRes.code -ne 0) {
       return @{ code = 1; msg = "Rollback failed for ${base}: commit $sha not found" }
@@ -262,15 +278,11 @@ function Invoke-TaskRollback([string]$Top, [string]$CondDir, [string]$StateDir, 
 
     $rev = Invoke-Native -Exe 'git' -Args $revArgs -Cwd $Top
     if ($rev.code -ne 0) {
-      $rh = Invoke-Native -Exe 'git' -Args @('rev-parse', '--git-path', 'REVERT_HEAD') -Cwd $Top
-      if ($rh.code -eq 0 -and -not [string]::IsNullOrWhiteSpace($rh.out)) {
-        $rhPath = $rh.out.Trim()
-        if (-not [IO.Path]::IsPathRooted($rhPath)) { $rhPath = Join-Path $Top $rhPath }
-        if (Test-Path -LiteralPath $rhPath) {
-          [void](Invoke-Native -Exe 'git' -Args @('revert', '--abort') -Cwd $Top)
-        }
+      if ($rhPath -and (Test-Path -LiteralPath $rhPath)) {
+        [void](Invoke-Native -Exe 'git' -Args @('revert', '--abort') -Cwd $Top)
       }
-      $msg = ($rev.err -replace '\r?\n', ' ').Trim()
+      $rawErr = if ([string]::IsNullOrWhiteSpace($rev.err)) { $rev.out } else { $rev.err }
+      $msg = ($rawErr -replace '\r?\n', ' ').Trim()
       return @{ code = 1; msg = "Rollback failed for $base ($($sha.Substring(0, [math]::Min(7, $sha.Length)))): $msg" }
     }
 
@@ -284,8 +296,10 @@ function Invoke-TaskRollback([string]$Top, [string]$CondDir, [string]$StateDir, 
 function Invoke-JobRollback([string]$Top, [string]$StateDir, [bool]$DoConfirm) {
   $jobPath = Join-Path $StateDir 'job.json'
   $jobObj = Read-Json -Path $jobPath
-  $tag = if ($null -ne $jobObj -and $jobObj.PSObject.Properties['tag'] -and -not [string]::IsNullOrWhiteSpace([string]$jobObj.tag)) {
-    [string]$jobObj.tag
+  $tag = if ($null -ne $jobObj) {
+    if ($jobObj.PSObject.Properties['tag'] -and -not [string]::IsNullOrWhiteSpace([string]$jobObj.tag)) {
+      [string]$jobObj.tag
+    } else { $null }
   } else {
     $tRes = Invoke-Native -Exe 'git' -Args @('tag', '--list', 'conductor/start-*', '--sort=-creatordate') -Cwd $Top
     if ($tRes.code -eq 0 -and -not [string]::IsNullOrWhiteSpace($tRes.out)) {
@@ -312,7 +326,7 @@ function Invoke-JobRollback([string]$Top, [string]$StateDir, [bool]$DoConfirm) {
     return @{ code = 1; msg = "Cannot rollback job: main repo is on '$headBranch', expected '$targetBranch'" }
   }
 
-  $logRes = Invoke-Native -Exe 'git' -Args @('log', '--oneline', "$tag..$targetBranch") -Cwd $Top
+  $logRes = Invoke-Native -Exe 'git' -Args @('log', '--oneline', "refs/tags/$tag..refs/heads/$targetBranch") -Cwd $Top
   $commits = @()
   if ($logRes.code -eq 0 -and -not [string]::IsNullOrWhiteSpace($logRes.out)) {
     $commits = @($logRes.out -split "\r?\n" | Where-Object { $_.Trim() -ne '' })
@@ -333,7 +347,7 @@ function Invoke-JobRollback([string]$Top, [string]$StateDir, [bool]$DoConfirm) {
     if ($st.code -ne 0 -or -not [string]::IsNullOrWhiteSpace($st.out)) {
       return @{ code = 1; msg = 'Main working tree has uncommitted changes; commit or stash before -Rollback -Job -Confirm' }
     }
-    $rst = Invoke-Native -Exe 'git' -Args @('reset', '--hard', $tag) -Cwd $Top
+    $rst = Invoke-Native -Exe 'git' -Args @('reset', '--hard', "refs/tags/$tag") -Cwd $Top
     if ($rst.code -ne 0) {
       return @{ code = 1; msg = "Job rollback failed: $(($rst.err -replace '\r?\n', ' ').Trim())" }
     }
@@ -389,6 +403,8 @@ function Invoke-MergeOrDrop([string]$Top, [string]$RawName, [bool]$DoDrop) {
         return @{ code = 1; msg = "No worktree for $base at $wt" }
       }
       if (Test-Path -LiteralPath $wt) {
+        if (-not (Test-GitWorktree $wt)) { return @{ code = 1; msg = "Invalid worktree for $base at $wt" } }
+        if ((Get-RepoBranch $wt) -ne $branch) { return @{ code = 1; msg = "Worktree $wt is not on branch $branch" } }
         try { Remove-DepLinks $wt } catch {
           return @{ code = 1; msg = "Could not remove dependency links in ${wt}: $($_.Exception.Message). Nothing changed." }
         }
@@ -407,6 +423,10 @@ function Invoke-MergeOrDrop([string]$Top, [string]$RawName, [bool]$DoDrop) {
       $branchTip = $branchRefRes.out.Trim()
       $approvedTip = $branchTip
     } else {
+      $taskSt = if ($taskState.PSObject.Properties['state']) { [string]$taskState.state } else { '' }
+      if (-not [string]::IsNullOrWhiteSpace($taskSt) -and $taskSt -notin @('merging', 'reviewed', 'queued')) {
+        return @{ code = 1; msg = "Task $base is in state '$taskSt', not approved for merge" }
+      }
       $branchTip = if ($branchRefRes.code -eq 0) { $branchRefRes.out.Trim() } else { '' }
       $approvedTip = if ($taskState.PSObject.Properties['approved_tip']) { [string]$taskState.approved_tip } else { '' }
       if ([string]::IsNullOrWhiteSpace($approvedTip) -or $branchTip -ne $approvedTip) {
@@ -430,11 +450,10 @@ function Invoke-MergeOrDrop([string]$Top, [string]$RawName, [bool]$DoDrop) {
       return @{ code = 1; msg = "branch_moved for $base (main repo is on '$headBranch', expected '$targetBranch')" }
     }
 
-    $countRes = Invoke-Native -Exe 'git' -Args @('rev-list', '--count', "$targetBranch..$branch") -Cwd $Top
+    $countRes = Invoke-Native -Exe 'git' -Args @('rev-list', '--count', "refs/heads/$targetBranch..$approvedTip") -Cwd $Top
     if ($countRes.code -ne 0) { throw "git rev-list failed: $($countRes.err)" }
     if ([int]$countRes.out.Trim() -eq 0) {
-      $curSha = (Invoke-Native -Exe 'git' -Args @('rev-parse', "refs/heads/$targetBranch") -Cwd $Top).out.Trim()
-      Write-MergeResult -Path $mergeJsonPath -Result 'merged' -Sha $curSha -Files @()
+      Write-MergeResult -Path $mergeJsonPath -Result 'merged' -Sha $null -Files @()
       Close-TaskPanes @($RawName, $base, "$base-r2", "sh-chk-$base", "rev-$base")
       $gone = Remove-TaskWorktree $Top $wt $branch
       $msg = "no changes in $base (nothing merged)"
@@ -442,18 +461,24 @@ function Invoke-MergeOrDrop([string]$Top, [string]$RawName, [bool]$DoDrop) {
       return @{ code = 0; msg = $msg }
     }
 
+    if ((Test-Path -LiteralPath $intWt) -and -not (Test-GitWorktree $intWt)) {
+      try { Remove-DepLinks $intWt } catch {
+        throw "Could not remove dependency links in broken ${intWt}: $($_.Exception.Message)"
+      }
+      Remove-Item -LiteralPath $intWt -Recurse -Force
+    }
     if (-not (Test-Path -LiteralPath $intWt)) {
       [void](Invoke-Native -Exe 'git' -Args @('worktree', 'prune') -Cwd $Top)
-      $wtAdd = Invoke-Native -Exe 'git' -Args @('worktree', 'add', '--detach', '-q', $intWt, $targetBranch) -Cwd $Top
+      $wtAdd = Invoke-Native -Exe 'git' -Args @('worktree', 'add', '--detach', '-q', $intWt, "refs/heads/$targetBranch") -Cwd $Top
       if ($wtAdd.code -ne 0) { throw "Failed to create _integration worktree: $($wtAdd.err)" }
     }
 
     Reset-IntegrationWt $intWt
-    $coRes = Invoke-Native -Exe 'git' -Args @('checkout', '-B', '_int', '-q', $targetBranch) -Cwd $intWt
+    $coRes = Invoke-Native -Exe 'git' -Args @('checkout', '-B', '_int', '-q', "refs/heads/$targetBranch") -Cwd $intWt
     if ($coRes.code -ne 0) { throw "git checkout -B _int failed: $($coRes.err)" }
     Add-DepLinks $Top $intWt
 
-    $sqRes = Invoke-Native -Exe 'git' -Args @('merge', '--squash', $branch) -Cwd $intWt
+    $sqRes = Invoke-Native -Exe 'git' -Args @('merge', '--squash', $approvedTip) -Cwd $intWt
     if ($sqRes.code -ne 0) {
       Reset-IntegrationWt $intWt
       Write-MergeResult -Path $mergeJsonPath -Result 'conflict' -Sha $null -Files @()
@@ -471,12 +496,18 @@ function Invoke-MergeOrDrop([string]$Top, [string]$RawName, [bool]$DoDrop) {
       }
     }
 
-    $hasStaged = ((Invoke-Native -Exe 'git' -Args @('diff', '--cached', '--quiet') -Cwd $intWt).code -ne 0)
-    if ($jobObj) {
-      [void](Ensure-JobTag $Top $jobPath $jobObj $targetBranch)
+    if ((Get-RepoBranch $Top) -ne $targetBranch) {
+      Reset-IntegrationWt $intWt
+      Write-MergeResult -Path $mergeJsonPath -Result 'branch_moved' -Sha $null -Files @()
+      return @{ code = 1; msg = "branch_moved for $base (main repo moved off '$targetBranch')" }
     }
 
+    $hasStaged = ((Invoke-Native -Exe 'git' -Args @('diff', '--cached', '--quiet') -Cwd $intWt).code -ne 0)
+    $mergedSha = $null
     if ($hasStaged) {
+      if ($jobObj) {
+        [void](Ensure-JobTag $Top $jobPath $jobObj $targetBranch)
+      }
       $goalLine = if ($taskFile) { Get-MdSectionFirstLine -Path $taskFile -Heading 'Goal' } else { $null }
       if ([string]::IsNullOrWhiteSpace($goalLine)) { $goalLine = 'merge' }
       $idArgs = Get-GitIdArgs $intWt
@@ -487,7 +518,7 @@ function Invoke-MergeOrDrop([string]$Top, [string]$RawName, [bool]$DoDrop) {
       }
 
       Remove-DepLinks $intWt
-      $ff = Invoke-Native -Exe 'git' -Args @('merge', '--ff-only', '_int') -Cwd $Top
+      $ff = Invoke-Native -Exe 'git' -Args @('merge', '--ff-only', 'refs/heads/_int') -Cwd $Top
       if ($ff.code -ne 0) {
         Reset-IntegrationWt $intWt
         $editFiles = Parse-UserEdits $ff.out $ff.err
@@ -499,17 +530,21 @@ function Invoke-MergeOrDrop([string]$Top, [string]$RawName, [bool]$DoDrop) {
         Write-MergeResult -Path $mergeJsonPath -Result 'branch_moved' -Sha $null -Files @()
         return @{ code = 1; msg = "branch_moved for $base ($targetBranch moved before fast-forward)" }
       }
+      $mergedSha = (Invoke-Native -Exe 'git' -Args @('rev-parse', 'HEAD') -Cwd $Top).out.Trim()
     } else {
       Remove-DepLinks $intWt
     }
 
-    $mergedSha = (Invoke-Native -Exe 'git' -Args @('rev-parse', 'HEAD') -Cwd $Top).out.Trim()
-    $shortSha = $mergedSha.Substring(0, [math]::Min(7, $mergedSha.Length))
     Write-MergeResult -Path $mergeJsonPath -Result 'merged' -Sha $mergedSha -Files @()
 
     Close-TaskPanes @($RawName, $base, "$base-r2", "sh-chk-$base", "rev-$base")
     $gone = Remove-TaskWorktree $Top $wt $branch
-    $msg = "merged $base ($shortSha)"
+    $msg = if ($mergedSha) {
+      $shortSha = $mergedSha.Substring(0, [math]::Min(7, $mergedSha.Length))
+      "merged $base ($shortSha)"
+    } else {
+      "no changes in $base (nothing merged)"
+    }
     if (-not $gone) { $msg += "; worktree folder still busy, delete .conductor/wt/$base later" }
     return @{ code = 0; msg = $msg }
   } finally {
@@ -612,10 +647,53 @@ function Invoke-MergeSelfTest {
     $l4 = [string[]]$baseLines.Clone(); $l4[8] = 'line9-by-t4'
     [IO.File]::WriteAllText((Join-Path $wt4 'app.txt'), ($l4 -join "`n") + "`n")
 
+    # 0a. Broken _integration dir must be repaired without resetting main repo user edits.
+    $brokenInt = Join-Path $cond (Join-Path 'wt' '_integration')
+    New-Item -ItemType Directory -Force -Path $brokenInt | Out-Null
+    [IO.File]::WriteAllText((Join-Path $repo '.gitignore'), "node_modules/`n# keep-edit`n")
+
+    # 0b. v1 worktree on detached HEAD must fail without losing worktree edits.
+    $tDet = "code-stdet$runId"
+    $wtDet = Join-Path $cond (Join-Path 'wt' $tDet)
+    [void](Run-Git $repo @('worktree', 'add', '--detach', '-q', $wtDet, 'main'))
+    [IO.File]::WriteAllText((Join-Path $wtDet 'det.txt'), 'detached-edit')
+    $headBeforeDet = Run-Git $repo @('rev-parse', 'HEAD')
+    $rDet = Run-SelfMerge $repo @('-Name', $tDet)
+    Assert-True ($rDet.code -ne 0) "detached v1 worktree should fail"
+    Assert-True ((Run-Git $repo @('rev-parse', 'HEAD')) -eq $headBeforeDet) "detached v1 worktree changed HEAD"
+    Assert-True (Test-Path -LiteralPath (Join-Path $wtDet 'det.txt')) "detached v1 worktree lost edits"
+    [void](Run-Git $repo @('worktree', 'remove', '--force', $wtDet))
+
+    # 0c. v2 task in rework state with matching approved_tip must be refused.
+    $tRew = "code-strew$runId"
+    $wtRew = Join-Path $cond (Join-Path 'wt' $tRew)
+    [void](Run-Git $repo @('worktree', 'add', '-q', '-b', "conductor/$tRew", $wtRew, 'main'))
+    [IO.File]::WriteAllText((Join-Path $wtRew 'rew.txt'), 'rework')
+    [void](Run-Git $wtRew @('add', '-A'))
+    [void](Run-Git $wtRew ($id + @('commit', '-q', '-m', 'work rew')))
+    $tipRew = Run-Git $wtRew @('rev-parse', 'HEAD')
+    Write-JsonAtomic -Path (Join-Path $stateDir "$tRew.json") -Object ([ordered]@{
+      schema       = 1
+      name         = $tRew
+      branch       = "conductor/$tRew"
+      state        = 'rework'
+      approved_tip = $tipRew
+    })
+    $rRew = Run-SelfMerge $repo @('-Name', $tRew)
+    Assert-True ($rRew.code -ne 0) "rework state should refuse merge"
+    Assert-True ((Run-Git $repo @('rev-parse', 'HEAD')) -eq $headBeforeDet) "rework merge changed HEAD"
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $stateDir (Join-Path $tRew 'merge.json')))) "rework refuse wrote merge.json"
+    [void](Run-Git $repo @('worktree', 'remove', '--force', $wtRew))
+    [void](Run-Git $repo @('branch', '-D', "conductor/$tRew", '-q'))
+
     # 1. Merge t1 -> merged, job tag set, commit prefixed, dep link target intact.
     $r1 = Run-SelfMerge $repo @('-Name', $t1)
     Assert-True ($r1.code -eq 0) "t1 merge failed ($($r1.code)): $($r1.out) $($r1.err)"
     Assert-True ($r1.out.Trim() -match "^merged $t1 ") "t1 line unexpected: $($r1.out)"
+    Assert-True (([IO.File]::ReadAllText((Join-Path $repo '.gitignore'))) -match '# keep-edit') "broken _integration wiped main edit"
+    Assert-True ((Run-Git $repo @('symbolic-ref', '--short', 'HEAD')) -eq 'main') "broken _integration moved main branch"
+    Assert-True (Test-Path -LiteralPath (Join-Path $brokenInt '.git') -PathType Leaf) "_integration worktree not repaired"
+    [void](Run-Git $repo @('checkout', '--', '.gitignore'))
     $mj1 = Read-Json -Path (Join-Path $stateDir (Join-Path $t1 'merge.json'))
     Assert-True ($mj1.result -eq 'merged' -and -not [string]::IsNullOrWhiteSpace($mj1.sha)) "t1 merge.json unexpected"
     Assert-True (-not (Test-Path -LiteralPath $wt1)) "t1 worktree still exists"
@@ -632,6 +710,34 @@ function Invoke-MergeSelfTest {
     Assert-True ($mj2.result -eq 'merged') "t2 merge.json result=$($mj2.result)"
     $mainContent = [IO.File]::ReadAllText((Join-Path $repo 'app.txt'))
     Assert-True ($mainContent -match 'line2-by-t1' -and $mainContent -match 'line7-by-t2') "merged file missing t1/t2 changes"
+
+    # 2b. Net-zero-diff task records null sha and refuses -Rollback without reverting prior task.
+    $tNop = "code-stnop$runId"
+    $wtNop = Join-Path $cond (Join-Path 'wt' $tNop)
+    [void](Run-Git $repo @('worktree', 'add', '-q', '-b', "conductor/$tNop", $wtNop, 'main'))
+    [IO.File]::WriteAllText((Join-Path $wtNop 'nop.txt'), 'temp')
+    [void](Run-Git $wtNop @('add', '-A'))
+    [void](Run-Git $wtNop ($id + @('commit', '-q', '-m', 'add nop')))
+    Remove-Item -LiteralPath (Join-Path $wtNop 'nop.txt') -Force
+    [void](Run-Git $wtNop @('add', '-A'))
+    [void](Run-Git $wtNop ($id + @('commit', '-q', '-m', 'rm nop')))
+    $tipNop = Run-Git $wtNop @('rev-parse', 'HEAD')
+    Write-JsonAtomic -Path (Join-Path $stateDir "$tNop.json") -Object ([ordered]@{
+      schema       = 1
+      name         = $tNop
+      branch       = "conductor/$tNop"
+      state        = 'merging'
+      approved_tip = $tipNop
+    })
+    $headBeforeNop = Run-Git $repo @('rev-parse', 'HEAD')
+    $rNop = Run-SelfMerge $repo @('-Name', $tNop)
+    Assert-True ($rNop.code -eq 0) "nop merge failed: $($rNop.out) $($rNop.err)"
+    $mjNop = Read-Json -Path (Join-Path $stateDir (Join-Path $tNop 'merge.json'))
+    Assert-True ($mjNop.result -eq 'merged' -and $null -eq $mjNop.sha) "nop merge.json sha should be null"
+    Assert-True ((Run-Git $repo @('rev-parse', 'HEAD')) -eq $headBeforeNop) "nop changed HEAD"
+    $rbNop = Run-SelfMerge $repo @('-Rollback', $tNop)
+    Assert-True ($rbNop.code -ne 0) "rollback of nop task should fail"
+    Assert-True ((Run-Git $repo @('rev-parse', 'HEAD')) -eq $headBeforeNop) "rollback of nop task reverted prior commit"
 
     # 3. Merge conflicting t3 -> conflict, main tree stays clean, t3 worktree kept.
     $headBefore3 = Run-Git $repo @('rev-parse', 'HEAD')
@@ -656,8 +762,38 @@ function Invoke-MergeSelfTest {
     Assert-True ((Run-Git $repo @('rev-parse', 'HEAD')) -eq $headBefore4) "t4 changed main HEAD"
     Assert-True (([IO.File]::ReadAllText((Join-Path $repo 'app.txt'))) -match 'user-local-edit') "user edit lost on user-edits failure"
 
-    # 5. Clean user edit, verify -Drop, -Rollback <name>, and -Rollback -Job [-Confirm].
+    # 5. Clean user edit; verify MERGE_HEAD -> user-edits and branch switch during check -> branch_moved.
     [void](Run-Git $repo @('checkout', '--', 'app.txt'))
+    [void](Run-Git $repo @('checkout', '-q', '-b', 'side-mrg'))
+    [IO.File]::WriteAllText((Join-Path $repo 'side.txt'), 'side')
+    [void](Run-Git $repo @('add', '-A'))
+    [void](Run-Git $repo ($id + @('commit', '-q', '-m', 'side')))
+    [void](Run-Git $repo @('checkout', '-q', 'main'))
+    [void](Run-Git $repo @('merge', '--no-commit', '--no-ff', 'side-mrg'))
+    $r4m = Run-SelfMerge $repo @('-Name', $t4)
+    Assert-True ($r4m.code -ne 0) "t4 should fail on active MERGE_HEAD"
+    $mj4m = Read-Json -Path (Join-Path $stateDir (Join-Path $t4 'merge.json'))
+    Assert-True ($mj4m.result -eq 'user-edits') "t4 expected user-edits for MERGE_HEAD, got $($mj4m.result)"
+    [void](Run-Git $repo @('merge', '--abort'))
+    [void](Run-Git $repo @('branch', '-D', 'side-mrg', '-q'))
+
+    $ancSha = Run-Git $repo @('rev-parse', 'HEAD')
+    [void](Run-Git $repo @('branch', 'anc', $ancSha))
+    $projPath = Join-Path $cond 'project.md'
+    $origProj = [IO.File]::ReadAllText($projPath)
+    $repoEsc = $repo.Replace("'", "''")
+    [IO.File]::WriteAllText($projPath, "check: git -C '$repoEsc' checkout -q anc`n")
+    $r4b = Run-SelfMerge $repo @('-Name', $t4)
+    [void](Run-Git $repo @('checkout', '-q', 'main'))
+    [IO.File]::WriteAllText($projPath, $origProj)
+    Assert-True ($r4b.code -ne 0) "t4 should fail when main branch moved during check"
+    $mj4b = Read-Json -Path (Join-Path $stateDir (Join-Path $t4 'merge.json'))
+    Assert-True ($mj4b.result -eq 'branch_moved') "t4 expected branch_moved, got $($mj4b.result)"
+    Assert-True ((Run-Git $repo @('rev-parse', 'refs/heads/anc')) -eq $ancSha) "ancestor branch anc was fast-forwarded"
+    Assert-True ((Run-Git $repo @('rev-parse', 'refs/heads/main')) -eq $ancSha) "main branch moved unexpectedly"
+    [void](Run-Git $repo @('branch', '-D', 'anc', '-q'))
+
+    # 6. Verify -Drop, -Rollback <name>, pre-existing REVERT_HEAD preservation, and -Rollback -Job [-Confirm].
     $rd = Run-SelfMerge $repo @('-Name', $t3, '-Drop')
     Assert-True ($rd.code -eq 0 -and -not (Test-Path -LiteralPath $wt3)) "drop t3 failed: $($rd.out)"
 
@@ -665,6 +801,21 @@ function Invoke-MergeSelfTest {
     Assert-True ($rb.code -eq 0) "rollback t2 failed ($($rb.code)): $($rb.out) $($rb.err)"
     $afterRb = [IO.File]::ReadAllText((Join-Path $repo 'app.txt'))
     Assert-True ($afterRb -match 'line2-by-t1' -and $afterRb -notmatch 'line7-by-t2') "rollback t2 did not revert line 7"
+
+    [IO.File]::WriteAllText((Join-Path $repo 'rev.txt'), "v1`n")
+    [void](Run-Git $repo @('add', '-A'))
+    [void](Run-Git $repo ($id + @('commit', '-q', '-m', 'rev1')))
+    $revC1 = Run-Git $repo @('rev-parse', 'HEAD')
+    [IO.File]::WriteAllText((Join-Path $repo 'rev.txt'), "v2`n")
+    [void](Run-Git $repo @('add', '-A'))
+    [void](Run-Git $repo ($id + @('commit', '-q', '-m', 'rev2')))
+    $null = Invoke-Native -Exe 'git' -Args ($id + @('revert', '--no-edit', $revC1)) -Cwd $repo
+    $rhFile = Join-Path $repo (Join-Path '.git' 'REVERT_HEAD')
+    Assert-True (Test-Path -LiteralPath $rhFile) "setup REVERT_HEAD failed"
+    $rbBusy = Run-SelfMerge $repo @('-Rollback', $t1)
+    Assert-True ($rbBusy.code -ne 0) "rollback should fail when REVERT_HEAD exists"
+    Assert-True (Test-Path -LiteralPath $rhFile) "rollback aborted pre-existing REVERT_HEAD"
+    [void](Run-Git $repo @('revert', '--abort'))
 
     $headBeforeJob = Run-Git $repo @('rev-parse', 'HEAD')
     $rjPreview = Run-SelfMerge $repo @('-Rollback', '-Job')
@@ -675,6 +826,21 @@ function Invoke-MergeSelfTest {
     Assert-True ($rjAct.code -eq 0 -and $rjAct.out -match 'rolled back job to') "job rollback confirm failed: $($rjAct.out) $($rjAct.err)"
     $afterJobRb = [IO.File]::ReadAllText((Join-Path $repo 'app.txt'))
     Assert-True ($afterJobRb -notmatch 'line2-by-t1') "job rollback did not reset to start tag"
+
+    # 7. New job with tag=null must not reset to a previous job's tag.
+    [IO.File]::WriteAllText((Join-Path $repo 'post.txt'), 'new-user-work')
+    [void](Run-Git $repo @('add', '-A'))
+    [void](Run-Git $repo ($id + @('commit', '-q', '-m', 'post-job')))
+    Write-JsonAtomic -Path (Join-Path $stateDir 'job.json') -Object ([ordered]@{
+      schema  = 1
+      opus    = 't0'
+      branch  = 'main'
+      tag     = $null
+      started = [datetime]::UtcNow.ToString('o')
+    })
+    $rjOld = Run-SelfMerge $repo @('-Rollback', '-Job', '-Confirm')
+    Assert-True ($rjOld.code -ne 0) "job rollback with null tag should refuse old job tag"
+    Assert-True (Test-Path -LiteralPath (Join-Path $repo 'post.txt')) "job rollback with null tag reset to old job tag"
 
     return @{ code = 0; msg = 'selftest ok' }
   } finally {
