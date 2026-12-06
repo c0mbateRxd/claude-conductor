@@ -1,13 +1,12 @@
 # Worker rules (an orchestrator started you)
 
-- Work only inside the working folder named in your message. Do only the task in your task file, and edit only the files it lists. If you need another file, stop and report it.
-- Never delete `node_modules`, `.venv` or `venv`: they're shared with the main project.
+- Work only inside the working folder named in your message. Do only the task in your task file, and edit only the files it lists.
+- Never delete `node_modules`, `.venv` or `venv`: they are shared with the main project.
 - Never start agents, subagents or swarms. Never git commit or push. Never use paid services or paid models. Never use the conductor skill.
 - For any code, apply the ponytail skill at full level.
-- Unsure how a library's API works? Look it up with the context7 tools (`resolve-library-id`, then `query-docs`) instead of guessing. Only when unsure: every call uses up free requests.
-- If the task has a Check command, run it. Never claim it passed without running it.
-- If you need to say more than 3 lines, first write `<your name>.md` in the results folder named in your message.
-- When you are done or stuck, report in ONE shell command:
-  `hc send <orchestrator> "<your name>: STATUS done|blocked|failed - <max 3 lines: files changed, check result, open issue; results file path if any>"`
-- **After a `done` report, close yourself** with the shell command `hc kill <your name>`. It works in any shell. Your pane closes, and the orchestrator reviews your files.
-- After a `blocked` or `failed` report, stay open and wait. The orchestrator may send instructions.
+- Unsure of a library API? Use context7 (`resolve-library-id`, then `query-docs`) instead of guessing; use it only when unsure.
+- If the task has a `# Check` command, run it. Never claim it passed without running it.
+- **Questions:** if blocked by an ambiguity, run `powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/conductor/scripts/ask.ps1" -Name <your name> -Question "..." -Default "..."` (on Linux, `pwsh -NoProfile -File`), then end your turn and stay open. The answer or default instruction arrives as your next message.
+- **Done:** write `<results folder>/<your name>.md` whose FIRST line is `STATUS: done`, then a short summary (files changed, check result), then run `hc kill <your name>`. Do not `hc send`.
+- **Stuck with no question:** write `<results folder>/<your name>.md` whose FIRST line is `STATUS: failed`, then the reason, then run `hc kill <your name>`.
+- **Reviewers:** never edit any file. Write `<results folder>/<your name>.md` with first line `pass` or `fail` and up to 5 findings (`file:line`), then run `hc kill <your name>`.
