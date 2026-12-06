@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/banner-v2.svg" alt="conductor: Opus plans, free AI workers build, check, review and merge" width="100%"></p>
+<p align="center"><img src="assets/conductor-banner.svg" alt="conductor: Opus plans, free AI workers build, check, review and merge" width="100%"></p>
 
 <p align="center">
   <img alt="Platform: Windows 10/11 | Linux (experimental)" src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20Linux%20(exp)-0078D4">
@@ -24,7 +24,7 @@ Conductor is a Claude Code skill built for people on the **$20 Claude plan**, of
 - **Every worker visible:** Each worker, check, reviewer, and merge runs in its own labelled pane in the [Herdr app](https://herdr.dev), auto-tiled into **coders** and **support** tabs.
 - **Safe merges and recovery:** Coders edit isolated git worktrees. Nothing lands on your branch until its task check, an independent review (for standard, large, and security tasks), and the whole-project check pass. Sleep, crashes, and closed sessions resume from disk state.
 
-<p align="center"><img src="assets/herdr-v2.svg" alt="Herdr during a conductor run: four coder panes, the support tab with the clock, a check and a reviewer, and the status bar" width="100%"></p>
+<p align="center"><img src="assets/herdr-run.svg" alt="Herdr during a conductor run: four coder panes, the support tab with the clock, a check and a reviewer, and the status bar" width="100%"></p>
 
 | Tab | Holds | Panes per tab |
 |---|---|---|
