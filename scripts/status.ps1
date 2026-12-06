@@ -57,6 +57,16 @@ function Read-InboxItems([string]$StateDir) {
   $res
 }
 
+function Get-PrivacyLevel([string]$ConsentPath) {
+  if (-not $ConsentPath -or -not (Test-Path -LiteralPath $ConsentPath -PathType Leaf)) { return 'strict' }
+  $c = $null
+  try { $c = Read-Json -Path $ConsentPath } catch { $c = $null }
+  if (-not $c) { return 'strict' }
+  if ($c.allow_training -eq $true) { return 'all' }
+  if ($c.'opencode-zen' -and $c.'opencode-zen'.allowed -eq $true) { return 'zen' }
+  'strict'
+}
+
 function Get-StatusHeader([string]$StateDir) {
   $now = (Get-Date).ToUniversalTime()
   $seg = @()
@@ -77,6 +87,7 @@ function Get-StatusHeader([string]$StateDir) {
   $quota = Read-Json -Path (Join-Path $StateDir 'quota.json')
   if ($quota -and $null -ne $quota.five) { $seg += "agy: $($quota.five)%" }
 
+  $seg += 'privacy: ' + (Get-PrivacyLevel (Join-Path (Get-ConfigDir) 'consent.json'))
   $seg += 'inbox: ' + (@((Read-InboxItems $StateDir).Items).Count)
   $seg -join ' | '
 }
@@ -175,13 +186,13 @@ if ($SelfTest) {
     $lines = @(Get-StatusOutput -StateDir $state)
     Assert-True ($lines.Count -eq 4) "expected 4 lines, got $($lines.Count): $($lines -join ' / ')"
     Assert-True ($lines[0] -match '^job 1h30m \| clock: ') "header mismatch: $($lines[0])"
-    Assert-True ($lines[0] -match 'agy: 87%' -and $lines[0] -match 'inbox: 2') "header missing quota/inbox: $($lines[0])"
+    Assert-True ($lines[0] -match 'agy: 87%' -and $lines[0] -match 'privacy: (strict|zen|all)' -and $lines[0] -match 'inbox: 2') "header missing quota/privacy/inbox: $($lines[0])"
     Assert-True ($lines[1] -match '^code-alpha spawned zen ') "first should be spawned: $($lines[1])"
     Assert-True ($lines[2] -match '^code-gamma waiting ') "second should be waiting: $($lines[2])"
     Assert-True ($lines[3] -match '^code-beta todo ') "third should be todo: $($lines[3])"
     Assert-True ($lines[1] -match 'rate_limited$') "spawned reason should be the last class: $($lines[1])"
     Assert-True ($lines[2] -match 'Should I touch') "waiting reason should show the question: $($lines[2])"
-    foreach ($l in $lines) { Assert-True ($l.Length -le 60) "line over 60 chars: $l" }
+    foreach ($l in $lines[1..($lines.Count - 1)]) { Assert-True ($l.Length -le 60) "line over 60 chars: $l" }
 
     # 2. Clock states.
     [IO.File]::WriteAllText((Join-Path $state 'heartbeat'), $now.AddMinutes(-5).ToString('o'))
@@ -198,6 +209,22 @@ if ($SelfTest) {
     $read = [IO.File]::ReadAllText((Join-Path $state 'inbox.read')).Trim()
     Assert-True ($read -eq [string](Get-Item -LiteralPath $inboxFile).Length) "inbox.read offset mismatch: $read"
     Assert-True ((Get-StatusHeader $state) -match 'inbox: 0') 'header should show 0 unread after reading'
+
+    # 4. Privacy levels from temp consent files (never touch ~/.config).
+    $cMissing = Join-Path $tmp 'missing-consent.json'
+    Assert-True ((Get-PrivacyLevel $cMissing) -eq 'strict') 'missing consent file should be strict'
+    $cBad = Join-Path $tmp 'bad-consent.json'
+    [IO.File]::WriteAllText($cBad, '{not json')
+    Assert-True ((Get-PrivacyLevel $cBad) -eq 'strict') 'unreadable consent file should be strict'
+    $cStrict = Join-Path $tmp 'strict-consent.json'
+    Write-JsonAtomic -Path $cStrict -Object @{ allow_training = $false; 'opencode-zen' = @{ allowed = $false } }
+    Assert-True ((Get-PrivacyLevel $cStrict) -eq 'strict') 'all false should be strict'
+    $cZen = Join-Path $tmp 'zen-consent.json'
+    Write-JsonAtomic -Path $cZen -Object @{ 'opencode-zen' = @{ allowed = $true } }
+    Assert-True ((Get-PrivacyLevel $cZen) -eq 'zen') 'opencode-zen allowed should be zen'
+    $cAll = Join-Path $tmp 'all-consent.json'
+    Write-JsonAtomic -Path $cAll -Object @{ allow_training = $true; 'opencode-zen' = @{ allowed = $false } }
+    Assert-True ((Get-PrivacyLevel $cAll) -eq 'all') 'allow_training true should be all'
 
     'selftest ok'
   } catch {

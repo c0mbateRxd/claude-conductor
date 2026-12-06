@@ -2,7 +2,8 @@
 # Runs on Windows PowerShell 5.1, PowerShell 7 on Windows and pwsh on Linux. No Node.js or npm needed.
 # From cmd: powershell -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%\.claude\skills\conductor\setup.ps1"
 param(
-  [string]$ZenConsent = ''  # yes|no: answer the OpenCode Zen consent question without a prompt
+  [string]$ZenConsent = '',    # yes|no: answer the OpenCode Zen consent question without a prompt
+  [string]$AllowTraining = ''  # yes|no: opt in to free models that may train on code
 )
 $ErrorActionPreference = 'Continue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -14,13 +15,36 @@ function Say($m, $c = 'Gray') { Write-Host $m -ForegroundColor $c }
 function Has($cmd) { [bool](Get-Command $cmd -ErrorAction SilentlyContinue) }
 function Read-Text($p) { [IO.File]::ReadAllText($p) }
 function Write-Text($p, $t) { [IO.File]::WriteAllText($p, $t, $Utf8) }
+function Read-Consent($path) {
+  if (Test-Path -LiteralPath $path) {
+    try {
+      $c = (Read-Text $path) | ConvertFrom-Json -ErrorAction Stop
+      if ($c -is [Management.Automation.PSCustomObject]) { return $c }
+    } catch { }
+  }
+  [pscustomobject]@{}
+}
 # OpenCode Zen consent, required before any code goes to its two free models (roster.ps1 reads this file).
 function Write-ZenConsent($allowed) {
   $dir = Join-Path $HOME '.config/conductor'
   New-Item -ItemType Directory -Force $dir | Out-Null
-  Write-JsonAtomic (Join-Path $dir 'consent.json') ([pscustomobject]@{ 'opencode-zen' = [pscustomobject]@{ allowed = $allowed; at = (Get-Date).ToUniversalTime().ToString('o') } })
+  $cf = Join-Path $dir 'consent.json'
+  $c = Read-Consent $cf
+  $c | Add-Member -Force -NotePropertyName 'opencode-zen' -NotePropertyValue ([pscustomobject]@{ allowed = [bool]$allowed; at = (Get-Date).ToUniversalTime().ToString('o') })
+  Write-JsonAtomic $cf $c
+}
+# When on, free models that may train on your code (zen-mimo, OpenRouter) may read it as researchers and zen-mimo may take small coding overflow; it also counts as Zen consent; .conductor/private still wins.
+function Write-AllowTraining($allowed) {
+  $dir = Join-Path $HOME '.config/conductor'
+  New-Item -ItemType Directory -Force $dir | Out-Null
+  $cf = Join-Path $dir 'consent.json'
+  $c = Read-Consent $cf
+  $c | Add-Member -Force -NotePropertyName 'allow_training' -NotePropertyValue ([bool]$allowed)
+  $c | Add-Member -Force -NotePropertyName 'allow_training_at' -NotePropertyValue ((Get-Date).ToUniversalTime().ToString('o'))
+  Write-JsonAtomic $cf $c
 }
 if ($ZenConsent -and $ZenConsent -notin @('yes', 'no')) { Say '-ZenConsent must be yes or no.' Red; exit 1 }
+if ($AllowTraining -and $AllowTraining -notin @('yes', 'no')) { Say '-AllowTraining must be yes or no.' Red; exit 1 }
 
 # Installers change PATH in the registry; reload it so later steps find the new tools.
 function Update-Path {
@@ -197,6 +221,20 @@ if (Has 'opencode') {
     Say "  set      OpenCode Zen consent: $(if ($yes) { 'yes' } else { 'no' })" Green
   }
 } else { Say "  skipped (opencode not installed)" Yellow }
+$cfAt = Join-Path $HOME '.config/conductor/consent.json'
+if ($AllowTraining) {
+  Write-AllowTraining ($AllowTraining -eq 'yes')
+  Say "  set      allow training: $AllowTraining" Green
+}
+else {
+  $cat = Read-Consent $cfAt
+  if ($cat.allow_training -eq $true) {
+    Say '  ok       allow training: on (free models that may train may read code; change with -AllowTraining yes|no)' Green
+  }
+  else {
+    Say '  ok       allow training: off (free models that may train never see your code; change with -AllowTraining yes|no)' Green
+  }
+}
 
 Say "`n== 5/7 Claude settings: subagents never run on Opus + plan usage for the status bar" Cyan
 $sp = Join-Path $HOME '.claude/settings.json'
@@ -275,6 +313,7 @@ if (-not (Test-Path $kf) -and -not $env:OPENROUTER_API_KEY -and -not [Console]::
 else {
   & (Get-PwshExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'scripts/openrouter-check.ps1') | ForEach-Object { Say "  $_" Green }
 }
+Say '  tip      set your OpenRouter key''s credit limit to $0 on openrouter.ai (Settings > Keys) so paid calls are impossible.' Gray
 
 Say "`n== Self-test" Cyan
 & (Get-PwshExe) -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'scripts/spawn.ps1') -SelfTest
