@@ -11,7 +11,7 @@ export default class ConductorStatus extends View {
     this.refreshAgy(cx); this.refreshOr(cx); this.refreshClaude(cx);
     cx.timer.every(30000, (cx) => this.refreshClaude(cx)); // a local file: cheap
     cx.timer.every(60000, (cx) => this.refreshAgy(cx));   // agy usage: cheap, local
-    cx.timer.every(300000, (cx) => this.refreshOr(cx));   // OpenRouter key endpoint: gentle
+    cx.timer.every(120000, (cx) => this.refreshOr(cx));   // OpenRouter key endpoint (free to call; its count lags 1-2 min)
   }
 
   refreshAgy(cx) {
