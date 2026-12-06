@@ -255,8 +255,8 @@ function Read-TaskFile {
   if ($name.Length -gt 22) {
     $errors.Add("${name}: task name length $($name.Length) exceeds 22 characters")
   }
-  if ($name -notmatch '^[a-z0-9][a-z0-9_-]*$') {
-    $errors.Add("${name}: invalid task name (use lowercase letters, digits, '-' or '_')")
+  if ($name -cnotmatch '^(code|test|dbg|web|sh|misc)-[a-z0-9_-]+$') {
+    $errors.Add("${name}: invalid task name (use <code|test|dbg|web|sh|misc>-<suffix> with lowercase letters, digits, '-' or '_')")
   }
 
   $lines = [IO.File]::ReadAllLines($Path)
@@ -541,13 +541,40 @@ function Test-OpusCanReceive {
   if ($null -eq $rl) { return $true }
   $five = Get-Prop $rl 'five_hour'
   if ($null -eq $five) { return $true }
-  $nowEpoch = ([DateTime]::UtcNow - [DateTime]::SpecifyKind([datetime]'1970-01-01T00:00:00', [DateTimeKind]::Utc)).TotalSeconds
+  $nowUtc = [DateTime]::UtcNow
+  $nowEpoch = ($nowUtc - [DateTime]::SpecifyKind([datetime]'1970-01-01T00:00:00', [DateTimeKind]::Utc)).TotalSeconds
   $resetsAt = Get-Prop $five 'resets_at'
-  if ($null -ne $resetsAt -and [double]$resetsAt -lt $nowEpoch) { return $true }
+  if ($null -ne $resetsAt) {
+    $rEpoch = 0.0
+    if ([double]::TryParse([string]$resetsAt, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$rEpoch)) {
+      if ($rEpoch -lt $nowEpoch) { return $true }
+    } else {
+      $rDt = ConvertTo-UtcDateTime $resetsAt
+      if ($null -ne $rDt -and $rDt -lt $nowUtc) { return $true }
+    }
+  }
   $used = Get-Prop $five 'used_percentage'
-  if ($null -ne $used) { return ((100.0 - [double]$used) -gt 10.0) }
+  if ($null -ne $used) {
+    $uVal = 0.0
+    if ($used -is [double] -or $used -is [int] -or $used -is [long] -or $used -is [decimal]) {
+      return ((100.0 - [double]$used) -gt 10.0)
+    }
+    if ([double]::TryParse([string]$used, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$uVal)) {
+      return ((100.0 - $uVal) -gt 10.0)
+    }
+    return $true
+  }
   $rem = Get-Prop $five 'remaining_percentage'
-  if ($null -ne $rem) { return ([double]$rem -gt 10.0) }
+  if ($null -ne $rem) {
+    $remVal = 0.0
+    if ($rem -is [double] -or $rem -is [int] -or $rem -is [long] -or $rem -is [decimal]) {
+      return ([double]$rem -gt 10.0)
+    }
+    if ([double]::TryParse([string]$rem, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$remVal)) {
+      return ($remVal -gt 10.0)
+    }
+    return $true
+  }
   $true
 }
 
@@ -645,8 +672,11 @@ function Remove-TaskWorktreeAndBranch {
     }
     $null = Invoke-Git -ArgList @('worktree', 'remove', '--force', $wt) -Cwd $Repo
     if (Test-Path -LiteralPath $wt) {
-      Remove-Item -LiteralPath $wt -Recurse -Force -ErrorAction SilentlyContinue
-      $null = Invoke-Git -ArgList @('worktree', 'prune') -Cwd $Repo
+      $hasReparse = @(Get-ChildItem -LiteralPath $wt -Force -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }).Count -gt 0
+      if (-not $hasReparse) {
+        Remove-Item -LiteralPath $wt -Recurse -Force -ErrorAction SilentlyContinue
+        $null = Invoke-Git -ArgList @('worktree', 'prune') -Cwd $Repo
+      }
     }
   }
   $choreDir = Join-Path (Join-Path $condDir 'chore') $TaskName
@@ -749,9 +779,9 @@ function Move-DisallowedWorktreeChanges {
     if ($addRes.code -ne 0) { throw "git add failed in ${Wt}: $($addRes.err)" }
     $idArgs = @()
     $cfgName = Invoke-Git -ArgList @('config', 'user.name') -Cwd $Wt
-    if ($cfgName.code -ne 0 -or [string]::IsNullOrWhiteSpace($cfgName.out)) {
-      $idArgs = @('-c', 'user.name=conductor', '-c', 'user.email=conductor@localhost')
-    }
+    $cfgEmail = Invoke-Git -ArgList @('config', 'user.email') -Cwd $Wt
+    if ($cfgName.code -ne 0 -or [string]::IsNullOrWhiteSpace($cfgName.out)) { $idArgs += @('-c', 'user.name=conductor') }
+    if ($cfgEmail.code -ne 0 -or [string]::IsNullOrWhiteSpace($cfgEmail.out)) { $idArgs += @('-c', 'user.email=conductor@localhost') }
     $cmRes = Invoke-Git -ArgList ($idArgs + @('commit', '-q', '-m', "$($State.name): worker changes")) -Cwd $Wt
     if ($cmRes.code -ne 0) { throw "git commit failed in ${Wt}: $($cmRes.err) $($cmRes.out)" }
   }
@@ -835,7 +865,8 @@ function Invoke-LockedSpawn {
     [AllowNull()][string]$BaseTip,
     [Parameter(Mandatory)][string[]]$SpawnArgs,
     [Parameter(Mandatory)][scriptblock]$ApplySuccess,
-    [Parameter(Mandatory)][datetime]$Now
+    [Parameter(Mandatory)][datetime]$Now,
+    [AllowNull()]$SpawnResult = $null
   )
   $nowIso = $Now.ToString('o')
   Clear-PaneOutputs -Root $Root -State $State -TargetPane $TargetPane -Kind $OutputKind
@@ -850,6 +881,7 @@ function Invoke-LockedSpawn {
   if ($LockRef.Value) { $LockRef.Value.Dispose(); $LockRef.Value = $null }
 
   $spRes = Invoke-Spawn -ArgList $SpawnArgs -Repo $Root
+  if ($SpawnResult -is [ref]) { $SpawnResult.Value = $spRes }
   $liveAddr = $null
   $ok = ($null -ne $spRes -and $spRes.code -eq 0)
   if (-not $ok) {
@@ -864,9 +896,19 @@ function Invoke-LockedSpawn {
   $fresh = Read-TaskState -Path $TaskPath
   if ($null -eq $fresh) { return $false }
 
+  if ((Get-Prop $fresh 'state') -in @('dropped', 'merged', 'closed')) {
+    if ($ok) {
+      try { $null = Invoke-Hc -ArgList @('kill', $TargetPane) } catch {}
+      Remove-GonePane $TargetPane
+    }
+    foreach ($p in $fresh.PSObject.Properties) { Set-Prop $State $p.Name $p.Value }
+    return $false
+  }
+
   if (-not $ok) {
     Set-Prop $fresh 'intent' $null
     Write-TaskState -Path $TaskPath -State $fresh
+    foreach ($p in $fresh.PSObject.Properties) { Set-Prop $State $p.Name $p.Value }
     return $false
   }
 
@@ -901,7 +943,7 @@ function Get-MergeCommandString([string]$TaskName) {
 }
 
 function Set-NoTierOutcome {
-  param($State, [string]$TaskPath, [string]$StateDir, $Job, [string]$Reason, [string]$Until, [string]$WaitingPrevState, [datetime]$Now, [switch]$ResetAttempt)
+  param($State, [string]$TaskPath, [string]$StateDir, $Job, [string]$Reason, [string]$Until, [string]$WaitingPrevState, [datetime]$Now, [switch]$ResetAttempt, [string]$Message)
   $nowIso = $Now.ToString('o')
   if ($Reason -eq 'quota') {
     $waitUntil = if ($Until) { $Until } else { $Now.AddMinutes(30).ToString('o') }
@@ -926,7 +968,9 @@ function Set-NoTierOutcome {
     return
   }
 
-  $msg = if ($Reason -in @('privacy', 'consent')) {
+  $msg = if ($Message) {
+    $Message
+  } elseif ($Reason -in @('privacy', 'consent')) {
     'No free model may receive code: run setup and allow Zen, or install agy.'
   } else {
     "No eligible tier ($Reason)."
@@ -964,7 +1008,7 @@ function Invoke-RateLimitReroute {
   if ($sel.tier) {
     $targetPane = if ($att -gt 1) { "$($State.name)-r$att" } else { $State.name }
     $spawnArgs = Get-CoderSpawnArgs -State $State -PaneName $targetPane -Attempt $att
-    $null = Invoke-LockedSpawn -State $State -TaskPath $TaskPath -LockPath $LockPath -LockRef $LockRef -Root $Root `
+    $ok = Invoke-LockedSpawn -State $State -TaskPath $TaskPath -LockPath $LockPath -LockRef $LockRef -Root $Root `
       -Action 'spawn_coder' -OutputKind 'coder' -TargetPane $targetPane -Tier $sel.tier -BaseTip $null `
       -SpawnArgs $spawnArgs -Now $Now -ApplySuccess {
         param($s, $addr, $t)
@@ -977,12 +1021,29 @@ function Invoke-RateLimitReroute {
         Set-Prop $s 'address' $addr
         Set-Prop $s 'tier' $t
       }
+    if (-not $ok -and $null -ne $LockRef.Value -and (Get-Prop $State 'state') -notin @('dropped', 'merged', 'closed')) {
+      if ($att -gt 1) {
+        Set-Prop $State 'state' 'rework'
+        Set-Prop $State 'attempt' 1
+      } else {
+        Set-Prop $State 'state' 'todo'
+      }
+      Set-Prop $State 'prev_state' $null
+      Set-Prop $State 'since' $nowIso
+      Set-Prop $State 'deadline' $null
+      Set-Prop $State 'pane_tries' 0
+      Set-Prop $State 'pane' $null
+      Set-Prop $State 'address' $null
+      Set-Prop $State 'intent' $null
+      Write-TaskState -Path $TaskPath -State $State
+    }
     return
   }
 
   $waitPrev = if ($att -gt 1) { 'rework' } else { 'todo' }
   $untilStr = if ($sel.until) { $sel.until } else { $breakerUntil.ToString('o') }
-  Set-NoTierOutcome -State $State -TaskPath $TaskPath -StateDir $stateDir -Job $Job -Reason 'quota' -Until $untilStr -WaitingPrevState $waitPrev -Now $Now -ResetAttempt:($att -gt 1)
+  $noTierReason = if ($sel.reason -in @('privacy', 'consent')) { [string]$sel.reason } else { 'quota' }
+  Set-NoTierOutcome -State $State -TaskPath $TaskPath -StateDir $stateDir -Job $Job -Reason $noTierReason -Until $untilStr -WaitingPrevState $waitPrev -Now $Now -ResetAttempt:($att -gt 1)
 }
 
 function Enter-ReworkState {
@@ -998,6 +1059,8 @@ function Enter-ReworkState {
   Set-Prop $State 'pane_tries' 0
   Set-Prop $State 'pane' $null
   Set-Prop $State 'address' $null
+  Set-Prop $State 'approved_tip' $null
+  Set-Prop $State 'review' $null
   Set-Prop $State 'queued' $null
   Set-Prop $State 'intent' $null
   Write-TaskState -Path $TaskPath -State $State
@@ -1127,8 +1190,10 @@ function Step-IntentRecovery {
       $State.state = 'reviewing'; $State.prev_state = $null; $State.since = $nowIso
       $State.deadline = Get-StateDeadline -State 'reviewing' -Size $State.size -Now $Now
       $State.pane = $tgt; $State.address = $addr
-      if (-not (Get-Prop $State 'review')) {
-        $State.review = [pscustomobject]@{ name = $tgt; tier = (Get-Prop $intent 'tier'); base_tip = (Get-Prop $intent 'base_tip'); tries = 0; verdict = $null }
+      $rv = Get-Prop $State 'review'
+      $intentBase = Get-Prop $intent 'base_tip'
+      if (-not $rv -or ($intentBase -and [string](Get-Prop $rv 'base_tip' '') -ne [string]$intentBase)) {
+        Set-Prop $State 'review' ([pscustomobject]@{ name = $tgt; tier = (Get-Prop $intent 'tier'); base_tip = $intentBase; tries = 0; verdict = $null })
       }
     }
     'spawn_merge' {
@@ -1270,6 +1335,29 @@ function Step-SpawnedState {
   }
 }
 
+function Resolve-ReviewSpawnFailure {
+  param($State, [string]$TaskPath, [string]$StateDir, $Job, $SpawnRes, [string]$WaitingPrevState, [datetime]$Now)
+  $rv = Get-Prop $State 'review'
+  $rolledBack = $false
+  if ($rv -and [int](Get-Prop $rv 'tries' 0) -ne 0) {
+    Set-Prop $rv 'tries' 0
+    $rolledBack = $true
+  }
+  $spMsg = if ($null -ne $SpawnRes) { ("$($SpawnRes.err) $($SpawnRes.out)").Trim() } else { '' }
+  if ($spMsg -match '(?i)No free model may receive code|\((privacy|consent)\)') {
+    Set-NoTierOutcome -State $State -TaskPath $TaskPath -StateDir $StateDir -Job $Job -Reason 'privacy' -Until $null -WaitingPrevState $WaitingPrevState -Now $Now
+  } elseif ($spMsg -match '(?i)agy_missing') {
+    Set-NoTierOutcome -State $State -TaskPath $TaskPath -StateDir $StateDir -Job $Job -Reason 'agy_missing' -Until $null -WaitingPrevState $WaitingPrevState -Now $Now -Message $spMsg
+  } elseif ($spMsg -match '(?i)\(quota(?:\s+until\s+([^)]+))?\)(?:\s*\(until\s+([^)]+)\))?') {
+    $uRaw = if ($Matches[1]) { $Matches[1] } elseif ($Matches[2]) { $Matches[2] } else { $null }
+    $uDt = if ($uRaw) { ConvertTo-UtcDateTime $uRaw } else { $null }
+    $uIso = if ($uDt) { $uDt.ToString('o') } else { $Now.AddMinutes(30).ToString('o') }
+    Set-NoTierOutcome -State $State -TaskPath $TaskPath -StateDir $StateDir -Job $Job -Reason 'quota' -Until $uIso -WaitingPrevState $WaitingPrevState -Now $Now
+  } elseif ($rolledBack) {
+    Write-TaskState -Path $TaskPath -State $State
+  }
+}
+
 function Step-CheckingState {
   param($State, [string]$TaskPath, [string]$LockPath, [ref]$LockRef, [string]$Root, $Job, $Terminals, [datetime]$Now)
   $nowIso = $Now.ToString('o')
@@ -1313,9 +1401,10 @@ function Step-CheckingState {
     }
 
     $revName = "rev-$($State.name)"
-    $null = Invoke-LockedSpawn -State $State -TaskPath $TaskPath -LockPath $LockPath -LockRef $LockRef -Root $Root `
+    $spRes = $null
+    $ok = Invoke-LockedSpawn -State $State -TaskPath $TaskPath -LockPath $LockPath -LockRef $LockRef -Root $Root `
       -Action 'spawn_review' -OutputKind 'review' -TargetPane $revName -Tier $null -BaseTip $tipSha `
-      -SpawnArgs @('-Review', $State.name) -Now $Now -ApplySuccess {
+      -SpawnArgs @('-Review', $State.name) -Now $Now -SpawnResult ([ref]$spRes) -ApplySuccess {
         param($s, $addr, $t)
         Set-Prop $s 'review' ([pscustomobject]@{ name = $revName; tier = $t; base_tip = $tipSha; tries = 0; verdict = $null })
         Set-Prop $s 'state' 'reviewing'
@@ -1326,6 +1415,9 @@ function Step-CheckingState {
         Set-Prop $s 'pane' $revName
         Set-Prop $s 'address' $addr
       }
+    if (-not $ok -and $null -ne $LockRef.Value -and (Get-Prop $State 'state') -notin @('dropped', 'merged', 'closed')) {
+      Resolve-ReviewSpawnFailure -State $State -TaskPath $TaskPath -StateDir $stateDir -Job $Job -SpawnRes $spRes -WaitingPrevState 'checking' -Now $Now
+    }
     return
   }
 
@@ -1338,7 +1430,7 @@ function Step-CheckingState {
     if ($tries -eq 0) {
       Set-Prop $State 'pane_tries' 1
       $chkCmd = Get-CheckCommandString -Root $Root -TaskName $State.name
-      $null = Invoke-LockedSpawn -State $State -TaskPath $TaskPath -LockPath $LockPath -LockRef $LockRef -Root $Root `
+      $ok = Invoke-LockedSpawn -State $State -TaskPath $TaskPath -LockPath $LockPath -LockRef $LockRef -Root $Root `
         -Action 'spawn_check' -OutputKind 'check' -TargetPane $chkPane -Tier 'shell' -BaseTip $null `
         -SpawnArgs @('-Name', $chkPane, '-Tier', 'shell', '-Command', $chkCmd) -Now $Now -ApplySuccess {
           param($s, $addr, $t)
@@ -1347,6 +1439,10 @@ function Step-CheckingState {
           Set-Prop $s 'pane' $chkPane
           Set-Prop $s 'address' $addr
         }
+      if (-not $ok -and $null -ne $LockRef.Value -and (Get-Prop $State 'state') -notin @('dropped', 'merged', 'closed')) {
+        Set-Prop $State 'pane_tries' 0
+        Write-TaskState -Path $TaskPath -State $State
+      }
     } else {
       Fail-TaskInfra -State $State -TaskPath $TaskPath -StateDir $stateDir -Job $Job -Tier ([string]$State.tier) -Message "Check pane $chkPane died twice (infra)." -Now $Now
     }
@@ -1421,9 +1517,10 @@ function Step-ReviewingState {
       } else {
         Set-Prop $revObj 'tries' 1
       }
-      $null = Invoke-LockedSpawn -State $State -TaskPath $TaskPath -LockPath $LockPath -LockRef $LockRef -Root $Root `
+      $spRes = $null
+      $ok = Invoke-LockedSpawn -State $State -TaskPath $TaskPath -LockPath $LockPath -LockRef $LockRef -Root $Root `
         -Action 'spawn_review' -OutputKind 'review' -TargetPane $revName -Tier $null -BaseTip $baseTip `
-        -SpawnArgs @('-Review', $State.name) -Now $Now -ApplySuccess {
+        -SpawnArgs @('-Review', $State.name) -Now $Now -SpawnResult ([ref]$spRes) -ApplySuccess {
           param($s, $addr, $t)
           $rv = Get-Prop $s 'review'
           if ($rv) { Set-Prop $rv 'tries' 1; if ($t) { Set-Prop $rv 'tier' $t } }
@@ -1432,6 +1529,9 @@ function Step-ReviewingState {
           Set-Prop $s 'pane' $revName
           Set-Prop $s 'address' $addr
         }
+      if (-not $ok -and $null -ne $LockRef.Value -and (Get-Prop $State 'state') -notin @('dropped', 'merged', 'closed')) {
+        Resolve-ReviewSpawnFailure -State $State -TaskPath $TaskPath -StateDir $stateDir -Job $Job -SpawnRes $spRes -WaitingPrevState 'reviewing' -Now $Now
+      }
     } else {
       Fail-TaskInfra -State $State -TaskPath $TaskPath -StateDir $stateDir -Job $Job -Tier $revTier -Message "Reviewer $revName void twice (infra)." -Now $Now
     }
@@ -1497,7 +1597,8 @@ function Step-MergingState {
       'user-edits' {
         $files = ConvertTo-ObjectArray (Get-Prop $mrg 'files')
         $prevQ = Get-Prop $State 'queued'
-        $qSince = if ($prevQ -and (Get-Prop $prevQ 'since')) { [string]$prevQ.since } else { $nowIso }
+        $qPrevDt = if ($prevQ) { ConvertTo-UtcDateTime (Get-Prop $prevQ 'since') } else { $null }
+        $qSince = if ($qPrevDt) { $qPrevDt.ToString('o') } else { $nowIso }
         $qNotified = if ($prevQ) { [bool](Get-Prop $prevQ 'notified' $false) } else { $false }
         if (-not $qNotified) {
           $qDt = ConvertTo-UtcDateTime $qSince
@@ -1550,7 +1651,7 @@ function Step-MergingState {
     if ($tries -eq 0) {
       Set-Prop $State 'pane_tries' 1
       $mrgCmd = Get-MergeCommandString -TaskName $State.name
-      $null = Invoke-LockedSpawn -State $State -TaskPath $TaskPath -LockPath $LockPath -LockRef $LockRef -Root $Root `
+      $ok = Invoke-LockedSpawn -State $State -TaskPath $TaskPath -LockPath $LockPath -LockRef $LockRef -Root $Root `
         -Action 'spawn_merge' -OutputKind 'merge' -TargetPane $mrgPane -Tier 'shell' -BaseTip $null `
         -SpawnArgs @('-Name', $mrgPane, '-Tier', 'shell', '-Command', $mrgCmd) -Now $Now -ApplySuccess {
           param($s, $addr, $t)
@@ -1559,6 +1660,14 @@ function Step-MergingState {
           Set-Prop $s 'pane' $mrgPane
           Set-Prop $s 'address' $addr
         }
+      if (-not $ok -and $null -ne $LockRef.Value) {
+        if ((Get-Prop $State 'state') -in @('dropped', 'merged', 'closed')) {
+          $ActiveMerging.Value = [Math]::Max(0, $ActiveMerging.Value - 1)
+        } else {
+          Set-Prop $State 'pane_tries' 0
+          Write-TaskState -Path $TaskPath -State $State
+        }
+      }
     } else {
       Fail-TaskInfra -State $State -TaskPath $TaskPath -StateDir $stateDir -Job $Job -Tier ([string]$State.tier) -Message "Merge pane $mrgPane died twice (infra)." -Now $Now
       $ActiveMerging.Value = [Math]::Max(0, $ActiveMerging.Value - 1)
@@ -1572,8 +1681,8 @@ function Step-QueuedState {
   $q = Get-Prop $State 'queued'
   $qNotified = if ($q) { [bool](Get-Prop $q 'notified' $false) } else { $false }
   if (-not $qNotified) {
-    $qSinceRaw = if ($q -and (Get-Prop $q 'since')) { [string]$q.since } else { [string]$State.since }
-    $qDt = ConvertTo-UtcDateTime $qSinceRaw
+    $qSinceVal = if ($q -and $null -ne (Get-Prop $q 'since')) { Get-Prop $q 'since' } else { Get-Prop $State 'since' }
+    $qDt = ConvertTo-UtcDateTime $qSinceVal
     if ($qDt -and ($Now - $qDt).TotalMinutes -ge 30) {
       $files = if ($q) { @($q.files) -join ', ' } else { '' }
       Add-InboxItem -StateDir $StateDir -Job $Job -Task $State.name -Kind 'user-edits' `
@@ -1706,13 +1815,13 @@ function Step-TaskState {
       }
     }
 
-    $taskStateDir = Join-Path $stateDir $st.name
-    if (Test-QuestionTrigger -State $st -TaskPath $TaskPath -TaskStateDir $taskStateDir -Now $Now) {
+    if (Step-IntentRecovery -State $st -TaskPath $TaskPath -Root $Root -Terminals $Terminals -ActiveMerging $ActiveMerging -Now $Now) {
       $TaskSnapshot[$st.name] = $st
       return
     }
 
-    if (Step-IntentRecovery -State $st -TaskPath $TaskPath -Root $Root -Terminals $Terminals -ActiveMerging $ActiveMerging -Now $Now) {
+    $taskStateDir = Join-Path $stateDir $st.name
+    if (Test-QuestionTrigger -State $st -TaskPath $TaskPath -TaskStateDir $taskStateDir -Now $Now) {
       $TaskSnapshot[$st.name] = $st
       return
     }
@@ -1909,6 +2018,8 @@ function Invoke-Retry {
     Set-Prop $st 'tier' $null
     Set-Prop $st 'address' $null
     Set-Prop $st 'pane' $null
+    Set-Prop $st 'approved_tip' $null
+    Set-Prop $st 'review' $null
     Set-Prop $st 'waiting' $null
     Set-Prop $st 'queued' $null
     Set-Prop $st 'intent' $null
@@ -2125,9 +2236,10 @@ function Invoke-AdvanceSelfTest {
     [IO.File]::WriteAllText((Join-Path $cycTasks 'code-a.md'), "# Meta role=coder size=small depends=code-b`n")
     [IO.File]::WriteAllText((Join-Path $cycTasks 'code-b.md'), "# Meta role=coder size=small depends=code-a`n")
     [IO.File]::WriteAllText((Join-Path $cycTasks 'code-name-way-too-long-x.md'), "# Meta role=coder size=small depends=missing-task`n")
+    [IO.File]::WriteAllText((Join-Path $cycTasks 'code-Auth.md'), "# Meta role=coder size=small`n")
     $cycErr = $null
     try { Invoke-Plan -RepoPath $cycRepo } catch { $cycErr = $_.Exception.Message }
-    Assert-True ($null -ne $cycErr -and $cycErr -match 'cycle' -and $cycErr -match 'exceeds 22' -and $cycErr -match 'missing-task') "cycle/validation error incomplete: $cycErr"
+    Assert-True ($null -ne $cycErr -and $cycErr -match 'cycle' -and $cycErr -match 'exceeds 22' -and $cycErr -match 'missing-task' -and $cycErr -match 'lowercase') "cycle/validation error incomplete: $cycErr"
     Assert-True (-not (Test-Path -LiteralPath $cycState)) 'cycle rejection must write nothing'
 
     # 5. Round-trip the 4 example states and verify 1-item arrays stay arrays.
@@ -2519,6 +2631,303 @@ function Invoke-AdvanceSelfTest {
     }) -Depth 5))
     $cliRes = Invoke-Native -Exe (Get-PwshExe) -Args @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script:AdvanceScriptPath, '-All', '-Repo', $pipeRepo) -Cwd $pipeRepo
     Assert-True ($cliRes.code -eq 3) "CLI advance.ps1 -All when idle must exit 3, got $($cliRes.code) ($($cliRes.err))"
+
+    # 12. Regression checks for advance.ps1 bug fixes.
+    # 12a. Test-OpusCanReceive tolerates ISO resets_at and non-numeric percentages.
+    Write-JsonAtomic -Path (Join-Path $cfgDir 'claude-status.json') -Object @{
+      rate_limits = @{ five_hour = @{ used_percentage = 'n/a'; resets_at = '2099-01-01T00:00:00Z' } }
+    }
+    Assert-True (Test-OpusCanReceive) 'non-numeric used_percentage with ISO resets_at should not crash and allow send'
+    Write-JsonAtomic -Path (Join-Path $cfgDir 'claude-status.json') -Object @{
+      rate_limits = @{ five_hour = @{ used_percentage = 95; resets_at = '2099-01-01T00:00:00Z' } }
+    }
+    Assert-True (-not (Test-OpusCanReceive)) 'ISO future resets_at with 5% remaining should suppress send'
+    Remove-Item -LiteralPath (Join-Path $cfgDir 'claude-status.json') -Force -ErrorAction SilentlyContinue
+
+    # 12b. Remove-TaskWorktreeAndBranch skips recursive delete if a junction could not be removed.
+    $linkTarget = Join-Path $tmp 'shared-nm'
+    New-Item -ItemType Directory -Force -Path $linkTarget | Out-Null
+    [IO.File]::WriteAllText((Join-Path $linkTarget 'keep.txt'), 'safe')
+    $wtGuard = Join-Path $pipeRepo '.conductor/wt/code-lnk'
+    New-Item -ItemType Directory -Force -Path $wtGuard | Out-Null
+    New-DirLink -Path (Join-Path $wtGuard 'node_modules') -Target $linkTarget
+    $origRmLink = (Get-Item Function:\Remove-DirLink).ScriptBlock
+    try {
+      function Remove-DirLink { param([Parameter(Mandatory)][string]$Path) throw 'locked' }
+      Remove-TaskWorktreeAndBranch -Repo $pipeRepo -TaskName 'code-lnk'
+      Assert-True (Test-Path -LiteralPath (Join-Path $linkTarget 'keep.txt')) 'junction target must survive when Remove-DirLink fails'
+    } finally {
+      Set-Item Function:\Remove-DirLink -Value $origRmLink
+      Remove-DirLink -Path (Join-Path $wtGuard 'node_modules')
+      Remove-Item -LiteralPath $wtGuard -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    # 12c. Move-DisallowedWorktreeChanges commits when git user.name is set without user.email.
+    $wtEmail = New-FakeWt 'code-em'
+    [IO.File]::WriteAllText((Join-Path $wtEmail 'em.ps1'), "em v1`n")
+    $se = New-TaskState -Name 'code-em' -Role 'coder' -Size 'small' -Files @('em.ps1')
+    $prevGitGlob = $env:GIT_CONFIG_GLOBAL
+    $prevGitNoSys = $env:GIT_CONFIG_NOSYSTEM
+    $emptyGitCfg = Join-Path $tmp 'empty.gitconfig'
+    [IO.File]::WriteAllText($emptyGitCfg, '')
+    try {
+      $env:GIT_CONFIG_GLOBAL = $emptyGitCfg
+      $env:GIT_CONFIG_NOSYSTEM = '1'
+      $null = Invoke-Native -Exe 'git' -Args @('config', '--local', 'user.name', 'OnlyName') -Cwd $wtEmail
+      $null = Invoke-Native -Exe 'git' -Args @('config', '--local', '--unset-all', 'user.email') -Cwd $wtEmail
+      Move-DisallowedWorktreeChanges -Repo $pipeRepo -Job $jDone -State $se -Wt $wtEmail -Now ([DateTime]::UtcNow)
+      Assert-True ((Invoke-Native -Exe 'git' -Args @('status', '--porcelain') -Cwd $wtEmail).out.Trim() -eq '') 'commit should succeed when only user.name is set'
+    } finally {
+      $env:GIT_CONFIG_GLOBAL = $prevGitGlob
+      $env:GIT_CONFIG_NOSYSTEM = $prevGitNoSys
+      Remove-TaskWorktreeAndBranch -Repo $pipeRepo -TaskName 'code-em'
+    }
+
+    # 12d. Invoke-LockedSpawn does not overwrite a task dropped during unlocked spawn.ps1.
+    $sd = New-TaskState -Name 'code-drp' -Role 'coder' -Size 'small' -State 'todo' -Files @('d.ps1')
+    Write-TaskState -Path (Join-Path $pState 'code-drp.json') -State $sd
+    $origMockSpawn = (Get-Item Function:\Invoke-Spawn).ScriptBlock
+    try {
+      function Invoke-Spawn {
+        param([Parameter(Mandatory)][string[]]$ArgList, [Parameter(Mandatory)][string]$Repo)
+        if ($ArgList -contains 'code-drp') {
+          $cur = Read-TaskState -Path (Join-Path $pState 'code-drp.json')
+          $cur.state = 'dropped'
+          Write-TaskState -Path (Join-Path $pState 'code-drp.json') -State $cur
+          $mock.live.Add([pscustomobject]@{ name = 'code-drp'; address = 't88'; state = 'live' })
+          return [pscustomobject]@{ code = 0; out = 'spawned code-drp (zen-deepseek) as t88 in coders'; err = '' }
+        }
+        & $origMockSpawn -ArgList $ArgList -Repo $Repo
+      }
+      $mock.live.Clear(); $mock.kills.Clear()
+      $null = Invoke-AdvanceAll -RepoPath $pipeRepo
+      $sdAfter = Read-TaskState -Path (Join-Path $pState 'code-drp.json')
+      Assert-True ($sdAfter.state -eq 'dropped' -and ($mock.kills -contains 'code-drp')) 'Invoke-LockedSpawn must not resurrect dropped task'
+    } finally {
+      Set-Item Function:\Invoke-Spawn -Value $origMockSpawn
+    }
+
+    # 12e. Rate-limit reroute spawn failure returns to todo/rework without burning worker_died.
+    $srl = New-TaskState -Name 'code-rl' -Role 'coder' -Size 'small' -State 'spawned' -Files @('rl.ps1')
+    $srl.pane = 'code-rl'; $srl.tier = 'zen-deepseek'; $srl.deadline = [DateTime]::UtcNow.AddMinutes(-1).ToString('o')
+    Write-TaskState -Path (Join-Path $pState 'code-rl.json') -State $srl
+    $mock.live.Clear(); $mock.live.Add([pscustomobject]@{ name = 'code-rl'; address = 't89'; state = 'live' })
+    $mock.readOut['code-rl'] = 'Error: 429 rate limit'
+    try {
+      function Invoke-Spawn {
+        param([Parameter(Mandatory)][string[]]$ArgList, [Parameter(Mandatory)][string]$Repo)
+        if ($ArgList -contains 'code-rl') { return [pscustomobject]@{ code = 1; out = ''; err = 'transient spawn error' } }
+        & $origMockSpawn -ArgList $ArgList -Repo $Repo
+      }
+      $null = Invoke-AdvanceAll -RepoPath $pipeRepo
+      $srlAfter = Read-TaskState -Path (Join-Path $pState 'code-rl.json')
+      Assert-True ($srlAfter.state -eq 'todo' -and $srlAfter.attempt -eq 1 -and (@($srlAfter.attempts | Where-Object { $_.class -eq 'worker_died' }).Count -eq 0)) "rate-limit reroute spawn failure must return to todo, got $($srlAfter.state)"
+    } finally {
+      Set-Item Function:\Invoke-Spawn -Value $origMockSpawn
+    }
+    $srlAfter.state = 'dropped'; Write-TaskState -Path (Join-Path $pState 'code-rl.json') -State $srlAfter
+
+    # 12f. Intent recovery updates stale review.base_tip on new review while preserving void retry tries=1; rework/retry clear review.
+    $sri = New-TaskState -Name 'code-ri' -Role 'coder' -Size 'standard' -State 'checking' -Files @('ri.ps1')
+    $sri.approved_tip = 'oldtip'; $sri.review = [pscustomobject]@{ name = 'rev-code-ri'; tier = 'agy-high'; base_tip = 'oldtip'; tries = 1; verdict = 'fail' }
+    Enter-ReworkState -State $sri -TaskPath (Join-Path $pState 'code-ri.json') -Root $pipeRepo -Class 'review_failed' -Tier 'agy-high' -Detail 'fix' -Now ([DateTime]::UtcNow)
+    $sriCheck = Read-TaskState -Path (Join-Path $pState 'code-ri.json')
+    Assert-True ($null -eq $sriCheck.review -and $null -eq $sriCheck.approved_tip) 'Enter-ReworkState must clear stale review and approved_tip'
+
+    $sri.state = 'checking'; $sri.review = [pscustomobject]@{ name = 'rev-code-ri'; tier = 'agy-high'; base_tip = 'oldtip'; tries = 1; verdict = 'fail' }
+    $sri.intent = [pscustomobject]@{ action = 'spawn_review'; target = 'rev-code-ri'; tier = $null; base_tip = 'newtip'; at = [DateTime]::UtcNow.ToString('o') }
+    Write-TaskState -Path (Join-Path $pState 'code-ri.json') -State $sri
+    $mock.live.Clear(); $mock.live.Add([pscustomobject]@{ name = 'rev-code-ri'; address = 't90'; state = 'live' })
+    $null = Invoke-AdvanceAll -RepoPath $pipeRepo
+    $sriRec = Read-TaskState -Path (Join-Path $pState 'code-ri.json')
+    Assert-True ($sriRec.state -eq 'reviewing' -and $sriRec.review.base_tip -eq 'newtip' -and $sriRec.review.tries -eq 0) 'spawn_review recovery must replace stale review with new base_tip'
+
+    $sriRec.review.tries = 1
+    $sriRec.intent = [pscustomobject]@{ action = 'spawn_review'; target = 'rev-code-ri'; tier = $null; base_tip = 'newtip'; at = [DateTime]::UtcNow.ToString('o') }
+    Write-TaskState -Path (Join-Path $pState 'code-ri.json') -State $sriRec
+    $null = Invoke-AdvanceAll -RepoPath $pipeRepo
+    $sriVoidRec = Read-TaskState -Path (Join-Path $pState 'code-ri.json')
+    Assert-True ($sriVoidRec.review.tries -eq 1) 'void review retry recovery with matching base_tip must preserve tries=1'
+    $sriVoidRec.state = 'failed'; $sriVoidRec.approved_tip = 'stale'; $sriVoidRec.review = [pscustomobject]@{ name = 'rev-code-ri'; tier = 'agy-high'; base_tip = 'stale'; tries = 0; verdict = 'fail' }
+    Write-TaskState -Path (Join-Path $pState 'code-ri.json') -State $sriVoidRec
+    Invoke-Retry -Name 'code-ri' -RepoPath $pipeRepo
+    $sriRetry = Read-TaskState -Path (Join-Path $pState 'code-ri.json')
+    Assert-True ($sriRetry.state -eq 'todo' -and $null -eq $sriRetry.review -and $null -eq $sriRetry.approved_tip) 'Invoke-Retry must clear stale review and approved_tip'
+    $sriRetry.state = 'dropped'; Write-TaskState -Path (Join-Path $pState 'code-ri.json') -State $sriRetry
+
+    # 12g. Checking handles permanent review refusal (agy_missing -> failed no_tier) and quota wait (waiting{quota}).
+    $wtNr = New-FakeWt 'code-nr'
+    $snr = New-TaskState -Name 'code-nr' -Role 'coder' -Size 'large' -State 'checking' -Files @('nr.ps1')
+    Write-TaskState -Path (Join-Path $pState 'code-nr.json') -State $snr
+    Write-JsonAtomic -Path (Join-Path $pState 'code-nr/check.json') -Object @{ exit = 0 }
+    try {
+      function Invoke-Spawn {
+        param([Parameter(Mandatory)][string[]]$ArgList, [Parameter(Mandatory)][string]$Repo)
+        if ($ArgList -contains 'code-nr') { return [pscustomobject]@{ code = 1; out = ''; err = 'No agy tier eligible for large/security review (agy_missing).' } }
+        & $origMockSpawn -ArgList $ArgList -Repo $Repo
+      }
+      $mock.live.Clear()
+      $null = Invoke-AdvanceAll -RepoPath $pipeRepo
+      $snrAfter = Read-TaskState -Path (Join-Path $pState 'code-nr.json')
+      Assert-True ($snrAfter.state -eq 'failed' -and @($snrAfter.attempts)[-1].class -eq 'no_tier') "checking agy_missing refusal must fail as no_tier, got $($snrAfter.state)"
+    } finally {
+      Set-Item Function:\Invoke-Spawn -Value $origMockSpawn
+      Remove-TaskWorktreeAndBranch -Repo $pipeRepo -TaskName 'code-nr'
+    }
+    $snrAfter.state = 'dropped'; Write-TaskState -Path (Join-Path $pState 'code-nr.json') -State $snrAfter
+
+    $wtNq = New-FakeWt 'code-nq'
+    $snq = New-TaskState -Name 'code-nq' -Role 'coder' -Size 'large' -State 'checking' -Files @('nq.ps1')
+    Write-TaskState -Path (Join-Path $pState 'code-nq.json') -State $snq
+    Write-JsonAtomic -Path (Join-Path $pState 'code-nq/check.json') -Object @{ exit = 0 }
+    try {
+      function Invoke-Spawn {
+        param([Parameter(Mandatory)][string[]]$ArgList, [Parameter(Mandatory)][string]$Repo)
+        if ($ArgList -contains 'code-nq') { return [pscustomobject]@{ code = 1; out = ''; err = 'No agy tier eligible for large/security review (quota until 2099-01-01T00:00:00Z).' } }
+        & $origMockSpawn -ArgList $ArgList -Repo $Repo
+      }
+      $mock.live.Clear()
+      $null = Invoke-AdvanceAll -RepoPath $pipeRepo
+      $snqAfter = Read-TaskState -Path (Join-Path $pState 'code-nq.json')
+      Assert-True ($snqAfter.state -eq 'waiting' -and $snqAfter.prev_state -eq 'checking' -and $snqAfter.waiting.on -eq 'quota') "checking review quota must enter waiting{quota}, got $($snqAfter.state)"
+    } finally {
+      Set-Item Function:\Invoke-Spawn -Value $origMockSpawn
+      Remove-TaskWorktreeAndBranch -Repo $pipeRepo -TaskName 'code-nq'
+    }
+    $snqAfter.state = 'dropped'; Write-TaskState -Path (Join-Path $pState 'code-nq.json') -State $snqAfter
+
+    # 12h. Queued/merging user-edits preserve timezone-offset timestamps across PS7 DateTime deserialization.
+    $offsetSince = [DateTimeOffset]::UtcNow.AddMinutes(-35).ToOffset([TimeSpan]::FromHours(5.5)).ToString('o')
+    $sqt = New-TaskState -Name 'code-qt' -Role 'coder' -Size 'small' -State 'queued' -Files @('qt.ps1')
+    $sqt.queued = [pscustomobject]@{ reason = 'user-edits'; files = @('README.md'); since = $offsetSince; notified = $false }
+    Write-TaskState -Path (Join-Path $pState 'code-qt.json') -State $sqt
+    $mock.live.Clear()
+    $null = Invoke-AdvanceAll -RepoPath $pipeRepo
+    $sqtRev = Read-TaskState -Path (Join-Path $pState 'code-qt.json')
+    Assert-True ($sqtRev.state -eq 'reviewed' -and $sqtRev.queued.notified -eq $true) 'queued with 35m-old offset timestamp must notify >30m in PS 5.1 and PS 7'
+    $sqtRev.state = 'merging'; $sqtRev.pane = 'sh-mrg-code-qt'; $sqtRev.queued.notified = $false
+    $sqtRev.queued.since = $offsetSince
+    Write-TaskState -Path (Join-Path $pState 'code-qt.json') -State $sqtRev
+    Write-JsonAtomic -Path (Join-Path $pState 'code-qt/merge.json') -Object @{ result = 'user-edits'; files = @('README.md') }
+    $null = Invoke-AdvanceAll -RepoPath $pipeRepo
+    $sqtMrg = Read-TaskState -Path (Join-Path $pState 'code-qt.json')
+    $sqtRaw = [IO.File]::ReadAllText((Join-Path $pState 'code-qt.json'))
+    $expectedQtIso = ([DateTimeOffset]::Parse($offsetSince)).UtcDateTime.ToString('yyyy-MM-ddTHH:mm:ss')
+    Assert-True ($sqtMrg.state -eq 'queued' -and $sqtMrg.queued.notified -eq $true -and $sqtRaw.Contains($expectedQtIso)) 'merging user-edits must preserve ISO UTC timestamp and notify >30m'
+    $sqtMrg.state = 'dropped'; Write-TaskState -Path (Join-Path $pState 'code-qt.json') -State $sqtMrg
+
+    # 12i. Step-TaskState recovers pending intent before Test-QuestionTrigger.
+    $siq = New-TaskState -Name 'code-iq' -Role 'coder' -Size 'small' -State 'rework' -Files @('iq.ps1')
+    $siq.intent = [pscustomobject]@{ action = 'spawn_rework'; target = 'code-iq-r2'; tier = 'agy-high'; base_tip = $null; at = [DateTime]::UtcNow.ToString('o') }
+    Write-TaskState -Path (Join-Path $pState 'code-iq.json') -State $siq
+    Write-JsonAtomic -Path (Join-Path $pState 'code-iq/question.json') -Object @{ question = 'Which?'; default = 'a'; at = [DateTime]::UtcNow.ToString('o') }
+    $mock.live.Clear(); $mock.live.Add([pscustomobject]@{ name = 'code-iq-r2'; address = 't91'; state = 'live' })
+    $null = Invoke-AdvanceAll -RepoPath $pipeRepo
+    $siq1 = Read-TaskState -Path (Join-Path $pState 'code-iq.json')
+    Assert-True ($siq1.state -eq 'spawned' -and $siq1.pane -eq 'code-iq-r2' -and $siq1.attempt -eq 2 -and $null -eq $siq1.intent) 'intent must recover before question trigger'
+    $null = Invoke-AdvanceAll -RepoPath $pipeRepo
+    $siq2 = Read-TaskState -Path (Join-Path $pState 'code-iq.json')
+    Assert-True ($siq2.state -eq 'waiting' -and $siq2.prev_state -eq 'spawned' -and $siq2.pane -eq 'code-iq-r2') "question after intent recovery must set prev_state=spawned and keep pane=code-iq-r2, got $($siq2.prev_state)/$($siq2.pane)"
+    $siq2.state = 'dropped'; Write-TaskState -Path (Join-Path $pState 'code-iq.json') -State $siq2
+
+    # 12j. Read-TaskFile enforces spawn.ps1 category prefix and non-empty suffix.
+    $badNameRepo = Join-Path $tmp 'badname-repo'
+    $bnTasks = Join-Path $badNameRepo '.conductor/tasks'
+    New-Item -ItemType Directory -Force -Path $bnTasks | Out-Null
+    $gbn = Invoke-Native -Exe 'git' -Args @('init', '-q') -Cwd $badNameRepo
+    Assert-True ($gbn.code -eq 0) 'badname git init failed'
+    [IO.File]::WriteAllText((Join-Path $bnTasks 'feat-auth.md'), "# Meta role=coder size=small`n")
+    [IO.File]::WriteAllText((Join-Path $bnTasks 'code-.md'), "# Meta role=coder size=small`n")
+    [IO.File]::WriteAllText((Join-Path $bnTasks 'code.md'), "# Meta role=coder size=small`n")
+    [IO.File]::WriteAllText((Join-Path $bnTasks 'sh-lint.md'), "# Meta role=chore size=small`n")
+    $bnErr = $null
+    try { Invoke-Plan -RepoPath $badNameRepo } catch { $bnErr = $_.Exception.Message }
+    Assert-True ($null -ne $bnErr -and $bnErr -match 'feat-auth:' -and $bnErr -match 'code-:' -and $bnErr -match 'code:' -and $bnErr -notmatch 'sh-lint:') "bad category/suffix task names must fail -Plan while sh-lint passes: $bnErr"
+
+    # 12k. Void review retry spawn failures roll review.tries back to 0 and classify quota/no_tier/transient.
+    $wtRv = New-FakeWt 'code-rv'
+    $tipRv = (Invoke-Native -Exe 'git' -Args @('rev-parse', 'HEAD') -Cwd $wtRv).out.Trim()
+    $srv = New-TaskState -Name 'code-rv' -Role 'coder' -Size 'large' -State 'reviewing' -Files @('rv.ps1')
+    $srv.pane = 'rev-code-rv'; $srv.tier = 'agy-high'
+    $srv.review = [pscustomobject]@{ name = 'rev-code-rv'; tier = 'agy-high'; base_tip = $tipRv; tries = 0; verdict = $null }
+    Write-TaskState -Path (Join-Path $pState 'code-rv.json') -State $srv
+    try {
+      function Invoke-Spawn {
+        param([Parameter(Mandatory)][string[]]$ArgList, [Parameter(Mandatory)][string]$Repo)
+        if ($ArgList -contains 'code-rv') { return [pscustomobject]@{ code = 1; out = ''; err = 'transient spawn error' } }
+        & $origMockSpawn -ArgList $ArgList -Repo $Repo
+      }
+      $mock.live.Clear()
+      $null = Invoke-AdvanceAll -RepoPath $pipeRepo
+      $srv1 = Read-TaskState -Path (Join-Path $pState 'code-rv.json')
+      Assert-True ($srv1.state -eq 'reviewing' -and $srv1.review.tries -eq 0) "void review transient spawn failure must keep reviewing with tries=0, got $($srv1.state)/$($srv1.review.tries)"
+    } finally {
+      Set-Item Function:\Invoke-Spawn -Value $origMockSpawn
+    }
+    try {
+      function Invoke-Spawn {
+        param([Parameter(Mandatory)][string[]]$ArgList, [Parameter(Mandatory)][string]$Repo)
+        if ($ArgList -contains 'code-rv') { return [pscustomobject]@{ code = 1; out = ''; err = 'No agy tier eligible for large/security review (quota until 2099-01-01T00:00:00Z).' } }
+        & $origMockSpawn -ArgList $ArgList -Repo $Repo
+      }
+      $null = Invoke-AdvanceAll -RepoPath $pipeRepo
+      $srv2 = Read-TaskState -Path (Join-Path $pState 'code-rv.json')
+      Assert-True ($srv2.state -eq 'waiting' -and $srv2.prev_state -eq 'reviewing' -and $srv2.waiting.on -eq 'quota' -and $srv2.review.tries -eq 0) "void review quota must enter waiting{quota} with tries=0, got $($srv2.state)/$($srv2.review.tries)"
+    } finally {
+      Set-Item Function:\Invoke-Spawn -Value $origMockSpawn
+    }
+    $srv2.waiting.until = [DateTime]::UtcNow.AddMinutes(-1).ToString('o')
+    Write-TaskState -Path (Join-Path $pState 'code-rv.json') -State $srv2
+    $null = Invoke-AdvanceAll -RepoPath $pipeRepo # waiting{quota} -> reviewing
+    $null = Invoke-AdvanceAll -RepoPath $pipeRepo # reviewing -> void retry spawns cleanly with tries=1
+    $srv3 = Read-TaskState -Path (Join-Path $pState 'code-rv.json')
+    Assert-True ($srv3.state -eq 'reviewing' -and $srv3.review.tries -eq 1 -and (Find-LivePane (Get-LiveTerminals) 'rev-code-rv')) "void review after quota reset must respawn with tries=1, got $($srv3.state)/$($srv3.review.tries)"
+    try {
+      function Invoke-Spawn {
+        param([Parameter(Mandatory)][string[]]$ArgList, [Parameter(Mandatory)][string]$Repo)
+        if ($ArgList -contains 'code-rv') { return [pscustomobject]@{ code = 1; out = ''; err = 'No agy tier eligible for large/security review (agy_missing).' } }
+        & $origMockSpawn -ArgList $ArgList -Repo $Repo
+      }
+      $srv3.review.tries = 0; Write-TaskState -Path (Join-Path $pState 'code-rv.json') -State $srv3
+      $mock.live.Clear()
+      $null = Invoke-AdvanceAll -RepoPath $pipeRepo
+      $srv4 = Read-TaskState -Path (Join-Path $pState 'code-rv.json')
+      Assert-True ($srv4.state -eq 'failed' -and @($srv4.attempts)[-1].class -eq 'no_tier' -and $srv4.review.tries -eq 0) "void review agy_missing must fail as no_tier with tries=0, got $($srv4.state)"
+    } finally {
+      Set-Item Function:\Invoke-Spawn -Value $origMockSpawn
+      Remove-TaskWorktreeAndBranch -Repo $pipeRepo -TaskName 'code-rv'
+    }
+    $srv4.state = 'dropped'; Write-TaskState -Path (Join-Path $pState 'code-rv.json') -State $srv4
+
+    # 12l. Check and merge pane respawn failures roll pane_tries back to 0 instead of failing infra on next tick.
+    $sk2 = New-TaskState -Name 'code-k2' -Role 'coder' -Size 'small' -State 'checking' -Files @('k2.ps1')
+    $sk2.pane = 'sh-chk-code-k2'; $sk2.tier = 'zen-deepseek'
+    Write-TaskState -Path (Join-Path $pState 'code-k2.json') -State $sk2
+    $sm2 = New-TaskState -Name 'code-m2' -Role 'coder' -Size 'small' -State 'merging' -Files @('m2.ps1')
+    $sm2.pane = 'sh-mrg-code-m2'; $sm2.tier = 'zen-deepseek'
+    Write-TaskState -Path (Join-Path $pState 'code-m2.json') -State $sm2
+    try {
+      function Invoke-Spawn {
+        param([Parameter(Mandatory)][string[]]$ArgList, [Parameter(Mandatory)][string]$Repo)
+        if (($ArgList -contains 'sh-chk-code-k2') -or ($ArgList -contains 'sh-mrg-code-m2')) {
+          return [pscustomobject]@{ code = 1; out = ''; err = 'transient spawn error' }
+        }
+        & $origMockSpawn -ArgList $ArgList -Repo $Repo
+      }
+      $mock.live.Clear()
+      $null = Invoke-AdvanceAll -RepoPath $pipeRepo
+      $sk2a = Read-TaskState -Path (Join-Path $pState 'code-k2.json')
+      $sm2a = Read-TaskState -Path (Join-Path $pState 'code-m2.json')
+      Assert-True ($sk2a.state -eq 'checking' -and $sk2a.pane_tries -eq 0) "failed check respawn must roll pane_tries back to 0, got $($sk2a.state)/$($sk2a.pane_tries)"
+      Assert-True ($sm2a.state -eq 'merging' -and $sm2a.pane_tries -eq 0) "failed merge respawn must roll pane_tries back to 0, got $($sm2a.state)/$($sm2a.pane_tries)"
+    } finally {
+      Set-Item Function:\Invoke-Spawn -Value $origMockSpawn
+    }
+    $null = Invoke-AdvanceAll -RepoPath $pipeRepo
+    $sk2b = Read-TaskState -Path (Join-Path $pState 'code-k2.json')
+    $sm2b = Read-TaskState -Path (Join-Path $pState 'code-m2.json')
+    Assert-True ($sk2b.state -eq 'checking' -and $sk2b.pane_tries -eq 1) "check respawn after rollback should set pane_tries=1, got $($sk2b.state)/$($sk2b.pane_tries)"
+    Assert-True ($sm2b.state -eq 'merging' -and $sm2b.pane_tries -eq 1) "merge respawn after rollback should set pane_tries=1, got $($sm2b.state)/$($sm2b.pane_tries)"
 
     'selftest ok'
   } finally {
