@@ -4,6 +4,25 @@ All notable changes to this project are listed here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.1.0] - 2026-12-07
+
+### Added
+
+- **Safety gate (`scripts/check.ps1`):** before a task's `# Check`, its own diff fails for secrets, deleted tests, test/lint config edits, inline suppressions and case-only name clashes. Deliberate deletions, config edits and suppressions pass when the exact path is in `# Files`; secrets never pass. Hits go to `check.log` with secrets cut to 4 characters.
+- **Opt-in training switch (`setup.ps1 -AllowTraining yes|no`):** lets free models that may train (zen-mimo, OpenRouter) read code as researchers and lets zen-mimo take small coding overflow last. They never review or do standard, large or security coding; `.conductor/private` still wins. Status shows `privacy: strict|zen|all`.
+- **Model report (`openrouter-check.ps1 -Models`):** read-only; warns when the OpenRouter key's credit limit is not $0 or it has paid usage, and lists roster models that are gone, lost tool support, changed score, or are new.
+- **Outcomes log (`~/.config/conductor/outcomes.jsonl`):** one line per attempt (tier, model, result, seconds), last 1,000 kept. The end summary shows per-model pass counts. Routing does not use it yet.
+- **Lessons file (`~/.config/conductor/lessons.md`):** Opus reads it at planning and adds one dated line per verified tool mistake (30 lines max).
+- **Audit trail:** each task's result and review files are kept in `.conductor/state/<task>/` after its worktree is removed.
+
+### Changed
+
+- **Routing:** standard coding uses agy-medium first (agy-high on retry); zen-hy's score corrected to 24.
+- **Status:** shows why a task waits (`blocked:<dep>`, `quota HH:mm`, `gate:<rule>`) and collapses more than 3 finished tasks into `done: N`; answered questions no longer count as unread.
+- **Failures:** the attempt-2 failure message carries the reason, the end summary names failed tasks, and `-r2` task files keep only the last 40 lines (2 KB) of the failure.
+- **Merges:** commit subjects stay under 72 characters with the full goal in the body; `_integration` and `_int` are removed when a job ends.
+- **Docs (`SKILL.md`, `reference/worker.md`):** workers read `.conductor/project.md` first and ask when a named file is missing; /compact tip after planning; worker lookups while planning; no routing.md ritual; never pipe a check through `tail`.
+
 ## [2.0.0] - 2026-12-06
 
 ### Added
