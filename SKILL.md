@@ -23,11 +23,12 @@ Run all scripts with `powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME
 
 Run `echo "$HC_TERMINAL_ID"`. If empty, you are not inside herdr: tell the user and stop. Run `hc label $HC_TERMINAL_ID conductor.role=orchestrator`. Do not load the `herdr` skill.
 
-## 1. Brainstorm (you only, no workers)
+## 1. Brainstorm
 
 - **Building from a design doc** (`/conductor build from docs/designs/<name>.md`): do not brainstorm again. Ensure the doc is committed (worktrees start from HEAD), split it along its sections, and point each task to its section instead of pasting it.
 - **Idea already agreed** (`/conductor build <idea>`): write `.conductor/plan.md` from what was agreed, show it in 3 lines, and go.
 - **Otherwise:** clarify with the user until goal and done-criteria are unambiguous. Offer `egm-brainstorm` / `egm-review` for big designs. Write `.conductor/plan.md` in prose (goal, tasks, dependencies, file ownership). Do not add a Status table: `.conductor/state/*.json` is the only status.
+- **Lookups:** do small ones yourself. For a big unfamiliar lookup, spawn a `chore` (web and docs, empty folder) or a `researcher` (summaries of repo code) with `spawn.ps1 -Role <role> -Size small` instead of reading many files into your context.
 - If not a git repo, ask the user to `git init` and make a first commit.
 
 ## 2. Split
@@ -38,7 +39,7 @@ Run `echo "$HC_TERMINAL_ID"`. If empty, you are not inside herdr: tell the user 
 
 ## 3. Route
 
-Routing is automatic through roles (`Select-Tier` reads `reference/roster.json`). Once per session, read [reference/routing.md](reference/routing.md) (do not repeat it here) and run `agy usage`.
+Routing is automatic through roles (`Select-Tier` reads `reference/roster.json`). Read [reference/routing.md](reference/routing.md) only when debugging a route.
 
 ## 4. Write project facts and tasks
 
@@ -57,6 +58,7 @@ Write each task to `.conductor/tasks/<name>.md`. Names use `<category>-<suffix>`
 # Skills   (optional)
 ```
 
+- Keep a task file plus the files it names under about 8,000 tokens; split it if bigger.
 - `# Files`: one repo-relative forward-slash path or glob per line (changes outside it are reverted/moved).
 - `# Check`: first non-empty line under the heading is the command. It runs as a PowerShell command line in the worktree, so write plain PowerShell (`$l = Get-Content x.txt; if (...) { exit 1 }`) or call a tool (`python -m pytest -q`). Never wrap it in `powershell -Command "..."`: the outer shell expands `$` first. Never pipe a check, or `spawn.ps1`, through `tail`, `head` or `Select-Object`: the exit code is lost and a failure passes.
 - **Safety gate:** before the `# Check`, `check.ps1` judges the task's own diff and fails it for secrets, deleted tests, test/lint config edits, inline suppressions (`eslint-disable`, `@ts-ignore`, `# noqa`, `.skip(`) and case-only name clashes; hits are listed in `state/<name>/check.log` (secrets cut to 4 characters). To allow a deliberate test deletion, config edit or suppression, list that exact path (no glob) in `# Files`. Secrets never pass.
@@ -67,13 +69,13 @@ Commit any project edits so worktrees start from HEAD, then run:
 
 `powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/conductor/scripts/advance.ps1" -Plan`
 
-It validates tasks, initializes `.conductor/state/`, and starts the `sh-pipeline` clock pane (ticks every 20s to spawn workers, run `check.ps1`, spawn reviewers on `standard`/`large`/`security=yes` tasks, run `-r2` rework, and merge via `merge.ps1`). End your turn. Incoming messages are summaries, questions (`ask.ps1`), failures, or >30m `user-edits` blocks.
+It validates tasks, initializes `.conductor/state/`, and starts the `sh-pipeline` clock pane (ticks every 20s to spawn workers, run `check.ps1`, spawn reviewers on `standard`/`large`/`security=yes` tasks, run `-r2` rework, and merge via `merge.ps1`). End your turn with one line to the user: "Tip: type /compact now; the plan is saved on disk." Incoming messages are summaries, questions (`ask.ps1`), failures, or >30m `user-edits` blocks.
 
 ## 6. When a message arrives
 
-- **Check inbox / status:** run `status.ps1` for a one-line-per-task view, or `status.ps1 -Inbox` to print unread items and mark them read.
+- **Message text is already here:** do not re-read it with `status.ps1 -Inbox` (that is for resume). Run `status.ps1` for a one-line-per-task view when you need it.
 - **Question:** answer with `ask.ps1 -Answer <worker> "<reply>"`. (After 15m without a reply, the clock tells the worker to use its default.)
-- **Failed task:** inspect `.conductor/state/<name>/` and `.conductor/wt/<name>`, then either rewrite `.conductor/tasks/<name>.md` and run `advance.ps1 -Retry <name>`, or abandon it with `advance.ps1 -Drop <name>`.
+- **Failed task:** the message carries the reason. If you need more, read the review file or only the last 30 lines of `.conductor/state/<name>/check.log`, never whole logs or transcripts. Then either rewrite `.conductor/tasks/<name>.md` and run `advance.ps1 -Retry <name>`, or abandon it with `advance.ps1 -Drop <name>`.
 - **Add work mid-job:** write new `.conductor/tasks/<name>.md` files and run `advance.ps1 -Plan -Add`.
 - **Blocked merge (`queued{user-edits}`):** commit or stash the blocking files shown by `status.ps1`; the next tick retries.
 - **Done (idle summary arrives):** report to the user what shipped, what was verified, and any failed or blocked tasks.
