@@ -10,6 +10,7 @@
 # <task>-r2, -r3 reuse it. merge.ps1 merges or drops it. -NoWorktree: work in the main folder.
 param([string]$Name, [string]$Tier, [string]$Model, [string]$Command, [switch]$NoWorktree, [switch]$SelfTest)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'platform.ps1')
 [Console]::OutputEncoding = [Text.Encoding]::UTF8  # herdr-app / hc print UTF-8
 $CoderCap = 8
 
@@ -69,35 +70,38 @@ $cwd = (Get-Location).Path
 $task = Join-Path $cwd ".conductor/tasks/$Name.md"
 if ($Tier -ne 'shell' -and -not (Test-Path $task)) { throw "Write the task first: $task" }
 New-Item -ItemType Directory -Force (Join-Path $cwd '.conductor/results') | Out-Null
-Set-Content (Join-Path $cwd '.conductor/.gitignore') '*'
 $results = Join-Path $cwd '.conductor/results'
 
 # Worktree: the worker edits its own copy, so parallel workers never overwrite each other.
-# Windows PowerShell 5.1 turns any git stderr into a fatal error under 'Stop', so git runs through Invoke-Git.
-function Invoke-Git { $ErrorActionPreference = 'Continue'; & git.exe @args 2>$null }
 $workDir = $cwd; $newWt = $false; $wt = $null
-$top = if ($Tier -ne 'shell' -and -not $NoWorktree) { Invoke-Git -C $cwd rev-parse --show-toplevel }
-if ($top -and (Invoke-Git -C $cwd rev-parse --verify -q HEAD)) {
+$topRes = if ($Tier -ne 'shell' -and -not $NoWorktree) { Invoke-Native -Exe 'git' -Args @('rev-parse', '--show-toplevel') -Cwd $cwd }
+$top = if ($topRes -and $topRes.code -eq 0 -and -not [string]::IsNullOrWhiteSpace($topRes.out)) { $topRes.out.Trim() } else { $null }
+if ($top -and (Invoke-Native -Exe 'git' -Args @('rev-parse', '--verify', '-q', 'HEAD') -Cwd $cwd).code -eq 0) {
   $top = [IO.Path]::GetFullPath($top)
   $base = $Name -replace '-r\d+$', ''
   $wt = Join-Path $cwd ".conductor/wt/$base"
-  $exclude = Join-Path (Invoke-Git -C $top rev-parse --path-format=absolute --git-common-dir) 'info/exclude'
+  $commonDir = (Invoke-Native -Exe 'git' -Args @('rev-parse', '--path-format=absolute', '--git-common-dir') -Cwd $top).out.Trim()
+  $exclude = Join-Path $commonDir 'info/exclude'
   # Local-only ignores (never committed): conductor's own files and Python bytecode stay out of worker commits.
   if (-not ((Test-Path $exclude) -and (Select-String -Path $exclude -SimpleMatch '.conductor/' -Quiet))) { New-Item -ItemType Directory -Force (Split-Path $exclude) | Out-Null; Add-Content $exclude '.conductor/', '__pycache__/', '*.pyc' }
   if (-not (Test-Path $wt)) {
-    $hasBranch = Invoke-Git -C $top rev-parse --verify -q "refs/heads/conductor/$base"
-    if ($hasBranch) { Invoke-Git -C $top worktree add -q $wt "conductor/$base" | Out-Null } else { Invoke-Git -C $top worktree add -q -b "conductor/$base" $wt HEAD | Out-Null }
-    if ($LASTEXITCODE -ne 0) { throw "git worktree add failed for $wt" }
+    $hasBranch = (Invoke-Native -Exe 'git' -Args @('rev-parse', '--verify', '-q', "refs/heads/conductor/$base") -Cwd $top).code -eq 0
+    $wtRes = if ($hasBranch) { Invoke-Native -Exe 'git' -Args @('worktree', 'add', '-q', $wt, "conductor/$base") -Cwd $top } else { Invoke-Native -Exe 'git' -Args @('worktree', 'add', '-q', '-b', "conductor/$base", $wt, 'HEAD') -Cwd $top }
+    if ($wtRes.code -ne 0) { throw "git worktree add failed for $wt" }
     $newWt = $true
   }
-  # Share installed dependencies (not in git) through junctions; merge.ps1 removes only the links.
+  # Share installed dependencies (not in git) through dir links; merge.ps1 removes only the links.
   foreach ($d in 'node_modules', '.venv', 'venv') {
     $src = Join-Path $top $d; $dst = Join-Path $wt $d
-    if ((Test-Path $src) -and -not (Test-Path $dst)) { New-Item -ItemType Junction -Path $dst -Target $src | Out-Null }
+    if ((Test-Path $src) -and -not (Test-Path $dst)) { New-DirLink -Path $dst -Target $src }
   }
-  $rel = [IO.Path]::GetFullPath($cwd).Substring($top.TrimEnd('\').Length).TrimStart('\')
+  $sep = [char[]]@([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+  $topNorm = $top.TrimEnd($sep)
+  $cwdFull = [IO.Path]::GetFullPath($cwd)
+  $rel = if ($cwdFull.Length -gt $topNorm.Length) { $cwdFull.Substring($topNorm.Length).TrimStart($sep) } else { '' }
   $workDir = if ($rel) { Join-Path $wt $rel } else { $wt }
-  if (Invoke-Git -C $top status --porcelain --untracked-files=no) { Write-Warning "Uncommitted changes in $top are not in the worker's copy. Commit before spawning." }
+  $stRes = Invoke-Native -Exe 'git' -Args @('status', '--porcelain', '--untracked-files=no') -Cwd $top
+  if (-not [string]::IsNullOrWhiteSpace($stRes.out)) { Write-Warning "Uncommitted changes in $top are not in the worker's copy. Commit before spawning." }
 }
 
 # Every project path the worker sees must be inside its own folder, or it may edit the main folder instead.
@@ -106,7 +110,7 @@ if ($wt) {
   Copy-Item $task $copy -Force; $task = Join-Path $copy "$Name.md"
   $results = Join-Path $workDir '.conductor/results'; New-Item -ItemType Directory -Force $results | Out-Null
 }
-$msg = "You are worker '$Name'; the orchestrator's hc address is $env:HC_TERMINAL_ID. Your working folder is ${workDir}: create and edit files only inside it. Read the rules in $(Join-Path (Split-Path $PSScriptRoot) 'reference\worker.md'), then do the task in $task. Write any results file to $results."
+$msg = "You are worker '$Name'; the orchestrator's hc address is $env:HC_TERMINAL_ID. Your working folder is ${workDir}: create and edit files only inside it. Read the rules in $(Join-Path (Join-Path (Split-Path $PSScriptRoot) 'reference') 'worker.md'), then do the task in $task. Write any results file to $results."
 
 # The tier table is the free-only allow-list: nothing outside it can start. Never add paid models.
 function OC($m) {
@@ -124,7 +128,7 @@ $argv = switch -regex ($Tier) {
   '^zen-mimo$' { OC 'opencode/mimo-v2.6-flash-free' }
   '^zen-hy$' { OC 'opencode/hy4-flash-free' }
   '^oc$' { OC $Model }
-  '^shell$' { if (-not $Command) { throw '-Tier shell needs -Command' }; 'powershell', '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Command)) }  # encoded: quotes survive; pane closes when it ends
+  '^shell$' { if (-not $Command) { throw '-Tier shell needs -Command' }; (Get-PwshExe), '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Command)) }  # encoded: quotes survive; pane closes when it ends
   default { throw "Unknown tier '$Tier'. See reference/routing.md." }
 }
 
@@ -140,8 +144,15 @@ $tabName = Select-Tab $Name $count
 # Start hidden (no herdr labels) so herdr doesn't auto-place it; then give it a pane where the tiler says.
 $w = hc run --bg --json --name $Name --cwd $workDir --label "conductor.tier=$Tier" '--' @argv | ConvertFrom-Json
 if (-not $w.address) { throw "hc run failed: $w" }
-$docsPath = Join-Path $env:LOCALAPPDATA 'herdr-core/Default/docs.json'  # undocumented herdr-core file; fallback below
-function Wait-Pane($id) { for ($i = 0; $i -lt 50 -and -not (Select-String -Path $docsPath -SimpleMatch "`"$id`"" -Quiet); $i++) { Start-Sleep -Milliseconds 100 } }
+$isWin = $PSVersionTable.PSEdition -eq 'Desktop' -or $IsWindows
+$docsPath = if ($isWin) { Join-Path $env:LOCALAPPDATA 'herdr-core/Default/docs.json' } else { $null }  # undocumented herdr-core file; fallback below
+function Wait-Pane($id) {
+  if ($docsPath) {
+    for ($i = 0; $i -lt 50 -and -not (Select-String -Path $docsPath -SimpleMatch "`"$id`"" -Quiet); $i++) { Start-Sleep -Milliseconds 100 }
+  } else {
+    for ($i = 0; $i -lt 50 -and -not ((herdr-app ls | Out-String) -match "`"$id`""); $i++) { Start-Sleep -Milliseconds 100 }
+  }
+}
 
 # terminal.keep splits the *focused* pane, so: wait until herdr knows the new terminal, focus the target,
 # keep, wait for the pane to land (it grabs focus when it does), then hand focus back. For a target in
@@ -161,24 +172,32 @@ function Set-Pane($target, $dir) {
 }
 
 $where = $tabName
-try {
-  $tabs = ([IO.File]::ReadAllText($docsPath) | ConvertFrom-Json).'herdr-app'.value.spaces.tabs
-  $wj = Join-Path $HOME '.config/herdr-app/window.json'
-  $b = if (Test-Path $wj) { ([IO.File]::ReadAllText($wj) | ConvertFrom-Json).bounds }
-  $aspect = if ($b) { $b[2] / $b[3] } else { 16 / 9 }
-  if (-not $catTabs[$tabName]) {
-    # First worker of this category: an unknown tab id makes herdr create the tab without switching the view.
-    $id = 'tb' + [guid]::NewGuid().ToString('N')
-    hc label $w.address "herdr.space=$($mine.space)" "herdr.tab=$id" | Out-Null
-    Wait-Pane $w.address
-    herdr-app do tab.rename --id $id --name $tabName | Out-Null
-  } else {
-    $p = Get-Placement ($tabs | Where-Object id -eq $catTabs[$tabName].id).root '' $aspect
-    Set-Pane $p.pane $p.dir
+$tiled = $false
+if ($isWin) {
+  try {
+    $tabs = ([IO.File]::ReadAllText($docsPath) | ConvertFrom-Json).'herdr-app'.value.spaces.tabs
+    $wj = Join-Path $HOME '.config/herdr-app/window.json'
+    $b = if (Test-Path $wj) { ([IO.File]::ReadAllText($wj) | ConvertFrom-Json).bounds }
+    $aspect = if ($b) { $b[2] / $b[3] } else { 16 / 9 }
+    if (-not $catTabs[$tabName]) {
+      # First worker of this category: an unknown tab id makes herdr create the tab without switching the view.
+      $id = 'tb' + [guid]::NewGuid().ToString('N')
+      hc label $w.address "herdr.space=$($mine.space)" "herdr.tab=$id" | Out-Null
+      Wait-Pane $w.address
+      herdr-app do tab.rename --id $id --name $tabName | Out-Null
+    } else {
+      $p = Get-Placement ($tabs | Where-Object id -eq $catTabs[$tabName].id).root '' $aspect
+      Set-Pane $p.pane $p.dir
+    }
+    $tiled = $true
+  } catch {
+    $where = "$tabName (untiled: $($_.Exception.Message))"
   }
-} catch {
+} else {
+  $where = "$tabName (untiled)"
+}
+if (-not $tiled) {
   # Fallback: still the right tab, but herdr places the pane itself (may be uneven).
-  $where = "$tabName (untiled: $($_.Exception.Message))"
   $id = if ($catTabs[$tabName]) { $catTabs[$tabName].id } else { 'tb' + [guid]::NewGuid().ToString('N') }
   hc label $w.address "herdr.space=$($mine.space)" "herdr.tab=$id" | Out-Null
   if (-not $catTabs[$tabName]) { Wait-Pane $w.address; herdr-app do tab.rename --id $id --name $tabName | Out-Null }
