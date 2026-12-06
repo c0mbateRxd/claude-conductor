@@ -155,12 +155,12 @@ if (Has 'opencode') {
   $cf = Join-Path $HOME '.config/conductor/consent.json'
   $cz = $null
   if (Test-Path $cf) { try { $cz = (Read-Text $cf) | ConvertFrom-Json -ErrorAction Stop } catch { } }
-  if ($cz -and $cz.'opencode-zen') {
-    Say "  ok       OpenCode Zen consent: $(if ($cz.'opencode-zen'.allowed) { 'allowed' } else { 'not allowed' })" Green
-  }
-  elseif ($ZenConsent) {
+  if ($ZenConsent) {  # an explicit answer always wins, so -ZenConsent no can revoke an earlier yes
     Write-ZenConsent ($ZenConsent -eq 'yes')
     Say "  set      OpenCode Zen consent: $ZenConsent" Green
+  }
+  elseif ($cz -and $cz.'opencode-zen') {
+    Say "  ok       OpenCode Zen consent: $(if ($cz.'opencode-zen'.allowed) { 'allowed' } else { 'not allowed' }) (change with -ZenConsent yes|no)" Green
   }
   elseif ([Console]::IsInputRedirected) {
     Say "  skipped  OpenCode Zen consent (run setup with -ZenConsent yes|no)" Yellow
