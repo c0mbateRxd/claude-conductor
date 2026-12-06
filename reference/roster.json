@@ -87,18 +87,20 @@
         "chore",
         "researcher"
       ],
-      "index": 35,
+      "index": 24,
       "privacy": "no-train",
       "code_ok": true,
       "source": "https://opencode.ai/docs/console/models/",
-      "checked": "2026-12-04"
+      "checked": "2026-12-07"
     },
     {
       "tier": "zen-mimo",
       "engine": "opencode",
       "model": "opencode/mimo-v2.6-flash-free",
       "roles": [
-        "chore"
+        "chore",
+        "coder",
+        "researcher"
       ],
       "index": 27,
       "privacy": "unknown",
@@ -193,7 +195,8 @@
       "attempt": 1,
       "tiers": [
         "zen-deepseek",
-        "agy-medium"
+        "agy-medium",
+        "zen-mimo"
       ]
     },
     {
@@ -210,7 +213,7 @@
       "size": "standard",
       "attempt": 1,
       "tiers": [
-        "agy-high",
+        "agy-medium",
         "zen-deepseek"
       ]
     },
@@ -219,7 +222,7 @@
       "size": "standard",
       "attempt": 2,
       "tiers": [
-        "agy-xhigh",
+        "agy-high",
         "zen-deepseek"
       ]
     },
@@ -367,7 +370,9 @@
       "attempt": 1,
       "tiers": [
         "zen-hy",
-        "agy-medium"
+        "agy-medium",
+        "zen-mimo",
+        "oc-ultra"
       ]
     },
     {
@@ -385,7 +390,9 @@
       "attempt": 1,
       "tiers": [
         "zen-hy",
-        "agy-medium"
+        "agy-medium",
+        "zen-mimo",
+        "oc-ultra"
       ]
     },
     {

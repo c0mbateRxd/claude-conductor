@@ -71,7 +71,13 @@ function Test-Breaker {
   $until -gt (Get-Date).ToUniversalTime()
 }
 
+function Test-TrainingAllowed {
+  $consent = Read-Json -Path (Join-Path (Get-RosterConfigDir) 'consent.json')
+  [bool]($consent -and $consent.PSObject.Properties['allow_training'] -and $consent.allow_training -eq $true)
+}
+
 function Test-ZenConsent {
+  if (Test-TrainingAllowed) { return $true }
   $consent = Read-Json -Path (Join-Path (Get-RosterConfigDir) 'consent.json')
   [bool]($consent -and $consent.'opencode-zen' -and $consent.'opencode-zen'.allowed -eq $true)
 }
@@ -87,9 +93,15 @@ function Test-CodeAllowed {
   )
   $roster = Get-RosterData
   $entry = $roster.tiers | Where-Object { $_.tier -eq $Tier } | Select-Object -First 1
-  if (-not $entry -or -not $entry.code_ok) { return $false }
+  if (-not $entry) { return $false }
   $repoDir = Resolve-RepoDir $Repo
-  if ((Test-PrivateRepo $repoDir) -and ($entry.engine -notin @('agy', 'claude'))) { return $false }
+  $isPrivate = Test-PrivateRepo $repoDir
+  if ($isPrivate -and ($entry.engine -notin @('agy', 'claude'))) { return $false }
+  if (-not $entry.code_ok) {
+    if (-not ((Test-TrainingAllowed) -and ($entry.privacy -in @('unknown', 'trains')) -and -not $isPrivate)) {
+      return $false
+    }
+  }
   if ($entry.engine -eq 'opencode' -and $entry.privacy -eq 'no-train' -and -not (Test-ZenConsent)) { return $false }
   $true
 }
@@ -183,6 +195,7 @@ function Select-Tier {
   $repoDir = Resolve-RepoDir $Repo
   $isPrivate = Test-PrivateRepo $repoDir
   $hasConsent = Test-ZenConsent
+  $hasTraining = Test-TrainingAllowed
   $breakers = Get-BreakersMap
   $now = (Get-Date).ToUniversalTime()
 
@@ -197,7 +210,8 @@ function Select-Tier {
     if ($t.roles -notcontains $Role) { continue }
     # 2. code_ok and .conductor/private (non-chore only)
     if ($Role -ne 'chore') {
-      if (-not $t.code_ok -or ($isPrivate -and $t.engine -notin @('agy', 'claude'))) {
+      $trainingOk = $hasTraining -and ($t.privacy -in @('unknown', 'trains')) -and -not $isPrivate
+      if ((-not $t.code_ok -and -not $trainingOk) -or ($isPrivate -and $t.engine -notin @('agy', 'claude'))) {
         $rejectReasons += 'privacy'
         continue
       }
@@ -304,7 +318,9 @@ if ($SelfTest) {
 
     # Case 2: Agy under 20% -> Zen first for non-security; security stays on agy while > 0%
     $r = Select-Tier -Role 'coder' -Size 'standard' -Repo $repoDir -UsageText $goodUsage
-    Assert-True ($r.tier -eq 'agy-high') "normal quota standard coder should pick agy-high, got $($r.tier)"
+    Assert-True ($r.tier -eq 'agy-medium') "normal quota standard coder should pick agy-medium, got $($r.tier)"
+    Assert-True (-not (Test-TrainingAllowed)) 'allow_training should be false when missing'
+    Assert-True (-not (Test-CodeAllowed -Tier 'zen-mimo' -Repo $repoDir)) 'zen-mimo must be refused without allow_training'
     $r = Select-Tier -Role 'coder' -Size 'standard' -Repo $repoDir -UsageText $lowUsage
     Assert-True ($r.tier -eq 'zen-deepseek') "under 20% quota standard coder should pick zen-deepseek, got $($r.tier)"
     $r = Select-Tier -Role 'coder' -Size 'standard' -Security -Repo $repoDir -UsageText $lowUsage
@@ -344,6 +360,17 @@ if ($SelfTest) {
     Assert-True ($qCached.five -eq 73 -and $qCached.weekly -eq 89) 'quota cache read mismatch'
     $qBad = Get-AgyQuota -Repo $repoDir -UsageText 'garbage output'
     Assert-True ($qBad.five -eq 0 -and $null -ne (ConvertTo-UtcDateTime $qBad.five_reset)) 'unparseable usage should fall back to 0% + 30m reset'
+
+    # Case 5: allow_training opt-in and .conductor/private override
+    Write-JsonAtomic -Path (Join-Path $cfgDir 'consent.json') -Object @{ allow_training = $true }
+    Assert-True (Test-TrainingAllowed) 'allow_training should be true'
+    Assert-True (Test-ZenConsent) 'allow_training should imply Zen consent'
+    Assert-True (Test-CodeAllowed -Tier 'zen-mimo' -Repo $repoDir) 'zen-mimo should be allowed with allow_training'
+    Assert-True (Test-CodeAllowed -Tier 'oc-ultra' -Repo $repoDir) 'oc-ultra should be allowed with allow_training'
+    [IO.File]::WriteAllText((Join-Path (Join-Path $repoDir '.conductor') 'private'), '')
+    Assert-True (-not (Test-CodeAllowed -Tier 'zen-mimo' -Repo $repoDir)) 'private repo must refuse zen-mimo even with allow_training'
+    Assert-True (-not (Test-CodeAllowed -Tier 'oc-ultra' -Repo $repoDir)) 'private repo must refuse oc-ultra even with allow_training'
+    Remove-Item -LiteralPath (Join-Path (Join-Path $repoDir '.conductor') 'private') -Force
 
     'selftest ok'
   } catch {

@@ -157,6 +157,9 @@ function Select-ReviewTier {
   }
 
   $selEntry = $byTier[$sel.tier]
+  if ($selEntry -and $selEntry.privacy -in @('unknown', 'trains')) {
+    throw 'No tier eligible for review (privacy)'
+  }
   if ($selEntry -and $selEntry.engine -ne $coderEngine) { return $sel.tier }
 
   $route = $roster.routes | Where-Object {
@@ -176,6 +179,7 @@ function Select-ReviewTier {
   foreach ($cand in $candidates) {
     $ce = $byTier[$cand]
     if (-not $ce -or $ce.engine -eq $coderEngine) { continue }
+    if ($ce.privacy -in @('unknown', 'trains')) { continue }
     if (-not (Test-CodeAllowed -Tier $cand -Repo $Repo)) { continue }
     if (Test-Breaker -Tier $cand) { continue }
     if ($ce.engine -eq 'agy') {
@@ -193,6 +197,7 @@ function Select-ReviewTier {
     foreach ($cand in $candidates) {
       $ce = $byTier[$cand]
       if (-not $ce -or $ce.engine -ne 'opencode' -or $cand -eq $coderTier) { continue }
+      if ($ce.privacy -in @('unknown', 'trains')) { continue }
       if ((Test-CodeAllowed -Tier $cand -Repo $Repo) -and -not (Test-Breaker -Tier $cand)) { return $cand }
     }
   }
@@ -415,6 +420,12 @@ if ($runSelfTest) {
     Assert-True ((Select-ReviewTier -Task 'code-a' -Repo $repoDir -UsageText $goodUsage) -eq 'zen-deepseek') 'standard review should pick cross-engine zen-deepseek'
     Write-JsonAtomic -Path (Join-Path $repoDir '.conductor/state/code-sec.json') -Object @{ tier = 'agy-xhigh'; size = 'standard'; security = $true }
     Assert-True ((Select-ReviewTier -Task 'code-sec' -Repo $repoDir -UsageText $goodUsage) -eq 'agy-xhigh') 'security review should pick agy >= coder'
+    Write-JsonAtomic -Path (Join-Path $cfgDir 'consent.json') -Object @{ allow_training = $true }
+    Set-Breaker -Tier 'zen-deepseek' -Until ((Get-Date).ToUniversalTime().AddHours(1).ToString('yyyy-MM-ddTHH:mm:ssZ'))
+    Write-JsonAtomic -Path (Join-Path $repoDir '.conductor/state/code-sm.json') -Object @{ tier = 'agy-medium'; size = 'small'; security = $false }
+    $revPrivErr = $null
+    try { Select-ReviewTier -Task 'code-sm' -Repo $repoDir -UsageText 'Gemini Models  Five Hour Limit Remaining  0%  2026-12-06T05:54:55Z' | Out-Null } catch { $revPrivErr = $_.Exception.Message }
+    Assert-True ($revPrivErr -eq 'No tier eligible for review (privacy)') "review must refuse unknown/trains tier, got: $revPrivErr"
     $revDoc = Build-ReviewTaskText -TaskName 'code-a' -TaskPath '.conductor/tasks/code-a.md' -DiffRange 'abc..def' -VerdictPath '.conductor/results/rev-code-a.md'
     Assert-True ($revDoc -match 'abc\.\.def' -and $revDoc -match '\.conductor/results/rev-code-a\.md' -and $revDoc -match 'Do not edit any file') 'review task template missing required fields'
 

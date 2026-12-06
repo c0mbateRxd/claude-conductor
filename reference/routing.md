@@ -6,23 +6,25 @@
 
 | role | size | attempt 1 | attempt 2 |
 |---|---|---|---|
-| `coder` | `small` | `zen-deepseek`, `agy-medium` | `agy-high`, `zen-deepseek` |
-| `coder` | `standard` | `agy-high`, `zen-deepseek` | `agy-xhigh`, `zen-deepseek` |
+| `coder` | `small` | `zen-deepseek`, `agy-medium`, `zen-mimo` | `agy-high`, `zen-deepseek` |
+| `coder` | `standard` | `agy-medium`, `zen-deepseek` | `agy-high`, `zen-deepseek` |
 | `coder` | `large` | `agy-xhigh`, `zen-hy` | `agy-xhigh`, `zen-hy` |
 | `coder` (`security=yes`) | any | `agy-xhigh`, `zen-hy` | `claude-sonnet`, `agy-xhigh`, `zen-hy` |
 | `chore` | any | `zen-mimo`, `oc-light`, `oc-fast` | `oc-ultra`, `zen-mimo` |
-| `researcher` | `small`, `standard` | `zen-hy`, `agy-medium` | `agy-high`, `zen-hy` |
+| `researcher` | `small`, `standard` | `zen-hy`, `agy-medium`, `zen-mimo`, `oc-ultra` | `agy-high`, `zen-hy` |
 | `researcher` | `large` | `agy-medium`, `zen-hy` | `agy-xhigh`, `zen-hy` |
 | `vision` | `small`, `standard` | `agy-high` | `agy-xhigh` |
 | `vision` | `large` | `agy-xhigh` | `agy-xhigh` |
 
-`oc-*` tiers are chore-only (`code_ok: false`).
+`zen-mimo` and `oc-*` tiers have `code_ok: false`, so they stay chore-only unless `allow_training` is enabled.
 
 ## Privacy levels
 
 - `paid` (`agy-*`, `claude-*`): user's paid plan; allowed everywhere, including `.conductor/private`.
 - `no-train` (`zen-deepseek`, `zen-hy`): OpenCode Zen free; allowed for code/researcher only with consent (`~/.config/conductor/consent.json` `opencode-zen.allowed`), never in `.conductor/private`.
-- `unknown` (`zen-mimo`) and `trains` (`oc-*`): chores only (empty folder, no repo code). `Test-CodeAllowed` refuses them for non-chore spawns.
+- `unknown` (`zen-mimo`) and `trains` (`oc-*`): chores only (empty folder, no repo code) by default. `Test-CodeAllowed` refuses them for non-chore spawns unless `allow_training` is set.
+
+The `allow_training` flag in `consent.json` (set only by the user with `setup.ps1 -AllowTraining yes`) opts in to `unknown` and `trains` tiers for non-chore work and implies Zen consent. With it enabled, `zen-mimo` and `oc-ultra` can read code as researchers (`small` and `standard` attempt 1), and `zen-mimo` can take `coder` `small` attempt 1 overflow last. Those tiers never review code and never run `standard`, `large`, or `security=yes` coding tasks. `.conductor/private` still wins and restricts non-chore work to `agy-*` and `claude-*`.
 
 ## Selection, quota, and circuit breakers
 
