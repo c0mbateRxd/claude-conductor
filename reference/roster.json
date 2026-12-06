@@ -1,0 +1,467 @@
+{
+  "tiers": [
+    {
+      "tier": "agy-low",
+      "engine": "agy",
+      "model": "gemini-4-hydrogen-low",
+      "roles": [
+        "coder",
+        "chore",
+        "researcher",
+        "vision"
+      ],
+      "index": 54,
+      "privacy": "paid",
+      "code_ok": true,
+      "source": "https://one.google.com/about/ai-premium/",
+      "checked": "2026-12-06"
+    },
+    {
+      "tier": "agy-medium",
+      "engine": "agy",
+      "model": "gemini-4-hydrogen-medium",
+      "roles": [
+        "coder",
+        "chore",
+        "researcher",
+        "vision"
+      ],
+      "index": 54,
+      "privacy": "paid",
+      "code_ok": true,
+      "source": "https://one.google.com/about/ai-premium/",
+      "checked": "2026-12-06"
+    },
+    {
+      "tier": "agy-high",
+      "engine": "agy",
+      "model": "gemini-4-hydrogen-high",
+      "roles": [
+        "coder",
+        "chore",
+        "researcher",
+        "vision"
+      ],
+      "index": 54,
+      "privacy": "paid",
+      "code_ok": true,
+      "source": "https://one.google.com/about/ai-premium/",
+      "checked": "2026-12-06"
+    },
+    {
+      "tier": "agy-xhigh",
+      "engine": "agy",
+      "model": "gemini-4-hydrogen-xhigh",
+      "roles": [
+        "coder",
+        "chore",
+        "researcher",
+        "vision"
+      ],
+      "index": 54,
+      "privacy": "paid",
+      "code_ok": true,
+      "source": "https://one.google.com/about/ai-premium/",
+      "checked": "2026-12-06"
+    },
+    {
+      "tier": "zen-deepseek",
+      "engine": "opencode",
+      "model": "opencode/deepseek-v4.1-flash-free",
+      "roles": [
+        "coder",
+        "chore"
+      ],
+      "index": 32,
+      "privacy": "no-train",
+      "code_ok": true,
+      "source": "https://opencode.ai/docs/console/models/",
+      "checked": "2026-12-04"
+    },
+    {
+      "tier": "zen-hy",
+      "engine": "opencode",
+      "model": "opencode/hy4-flash-free",
+      "roles": [
+        "coder",
+        "chore",
+        "researcher"
+      ],
+      "index": 35,
+      "privacy": "no-train",
+      "code_ok": true,
+      "source": "https://opencode.ai/docs/console/models/",
+      "checked": "2026-12-04"
+    },
+    {
+      "tier": "zen-mimo",
+      "engine": "opencode",
+      "model": "opencode/mimo-v2.6-flash-free",
+      "roles": [
+        "chore"
+      ],
+      "index": 27,
+      "privacy": "unknown",
+      "code_ok": false,
+      "source": "https://opencode.ai/docs/console/models/",
+      "checked": "2026-12-04"
+    },
+    {
+      "tier": "oc-ultra",
+      "engine": "opencode",
+      "model": "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
+      "roles": [
+        "chore",
+        "researcher"
+      ],
+      "index": 12,
+      "privacy": "trains",
+      "code_ok": false,
+      "source": "https://openrouter.ai",
+      "checked": "2026-12-06"
+    },
+    {
+      "tier": "oc-fast",
+      "engine": "opencode",
+      "model": "openrouter/nvidia/nemotron-3.5-lightning:free",
+      "roles": [
+        "chore"
+      ],
+      "index": 6,
+      "privacy": "trains",
+      "code_ok": false,
+      "source": "https://openrouter.ai",
+      "checked": "2026-12-06"
+    },
+    {
+      "tier": "oc-light",
+      "engine": "opencode",
+      "model": "openrouter/baidu/ernie-5.5-flash-preview:free",
+      "roles": [
+        "chore"
+      ],
+      "index": null,
+      "privacy": "trains",
+      "code_ok": false,
+      "source": "https://openrouter.ai",
+      "checked": "2026-12-06"
+    },
+    {
+      "tier": "oc-vision",
+      "engine": "opencode",
+      "model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
+      "roles": [
+        "vision"
+      ],
+      "index": 14,
+      "privacy": "trains",
+      "code_ok": false,
+      "source": "https://openrouter.ai",
+      "checked": "2026-12-06"
+    },
+    {
+      "tier": "claude-sonnet",
+      "engine": "claude",
+      "model": "sonnet",
+      "roles": [
+        "coder"
+      ],
+      "index": null,
+      "privacy": "paid",
+      "code_ok": true,
+      "source": "https://www.anthropic.com/pricing",
+      "checked": "2026-12-06"
+    },
+    {
+      "tier": "claude-haiku",
+      "engine": "claude",
+      "model": "haiku",
+      "roles": [
+        "coder"
+      ],
+      "index": null,
+      "privacy": "paid",
+      "code_ok": true,
+      "source": "https://www.anthropic.com/pricing",
+      "checked": "2026-12-06"
+    }
+  ],
+  "routes": [
+    {
+      "role": "coder",
+      "size": "small",
+      "attempt": 1,
+      "tiers": [
+        "zen-deepseek",
+        "agy-medium"
+      ]
+    },
+    {
+      "role": "coder",
+      "size": "small",
+      "attempt": 2,
+      "tiers": [
+        "agy-high",
+        "zen-deepseek"
+      ]
+    },
+    {
+      "role": "coder",
+      "size": "standard",
+      "attempt": 1,
+      "tiers": [
+        "agy-high",
+        "zen-deepseek"
+      ]
+    },
+    {
+      "role": "coder",
+      "size": "standard",
+      "attempt": 2,
+      "tiers": [
+        "agy-xhigh",
+        "zen-deepseek"
+      ]
+    },
+    {
+      "role": "coder",
+      "size": "large",
+      "attempt": 1,
+      "tiers": [
+        "agy-xhigh",
+        "zen-hy"
+      ]
+    },
+    {
+      "role": "coder",
+      "size": "large",
+      "attempt": 2,
+      "tiers": [
+        "agy-xhigh",
+        "zen-hy"
+      ]
+    },
+    {
+      "role": "coder",
+      "size": "small",
+      "attempt": 1,
+      "security": true,
+      "tiers": [
+        "agy-xhigh",
+        "zen-hy"
+      ]
+    },
+    {
+      "role": "coder",
+      "size": "small",
+      "attempt": 2,
+      "security": true,
+      "tiers": [
+        "claude-sonnet",
+        "agy-xhigh",
+        "zen-hy"
+      ]
+    },
+    {
+      "role": "coder",
+      "size": "standard",
+      "attempt": 1,
+      "security": true,
+      "tiers": [
+        "agy-xhigh",
+        "zen-hy"
+      ]
+    },
+    {
+      "role": "coder",
+      "size": "standard",
+      "attempt": 2,
+      "security": true,
+      "tiers": [
+        "claude-sonnet",
+        "agy-xhigh",
+        "zen-hy"
+      ]
+    },
+    {
+      "role": "coder",
+      "size": "large",
+      "attempt": 1,
+      "security": true,
+      "tiers": [
+        "agy-xhigh",
+        "zen-hy"
+      ]
+    },
+    {
+      "role": "coder",
+      "size": "large",
+      "attempt": 2,
+      "security": true,
+      "tiers": [
+        "claude-sonnet",
+        "agy-xhigh",
+        "zen-hy"
+      ]
+    },
+    {
+      "role": "chore",
+      "size": "small",
+      "attempt": 1,
+      "tiers": [
+        "zen-mimo",
+        "oc-light",
+        "oc-fast"
+      ]
+    },
+    {
+      "role": "chore",
+      "size": "small",
+      "attempt": 2,
+      "tiers": [
+        "oc-ultra",
+        "zen-mimo"
+      ]
+    },
+    {
+      "role": "chore",
+      "size": "standard",
+      "attempt": 1,
+      "tiers": [
+        "zen-mimo",
+        "oc-light",
+        "oc-fast"
+      ]
+    },
+    {
+      "role": "chore",
+      "size": "standard",
+      "attempt": 2,
+      "tiers": [
+        "oc-ultra",
+        "zen-mimo"
+      ]
+    },
+    {
+      "role": "chore",
+      "size": "large",
+      "attempt": 1,
+      "tiers": [
+        "zen-mimo",
+        "oc-light",
+        "oc-fast"
+      ]
+    },
+    {
+      "role": "chore",
+      "size": "large",
+      "attempt": 2,
+      "tiers": [
+        "oc-ultra",
+        "zen-mimo"
+      ]
+    },
+    {
+      "role": "researcher",
+      "size": "small",
+      "attempt": 1,
+      "tiers": [
+        "zen-hy",
+        "agy-medium"
+      ]
+    },
+    {
+      "role": "researcher",
+      "size": "small",
+      "attempt": 2,
+      "tiers": [
+        "agy-high",
+        "zen-hy"
+      ]
+    },
+    {
+      "role": "researcher",
+      "size": "standard",
+      "attempt": 1,
+      "tiers": [
+        "zen-hy",
+        "agy-medium"
+      ]
+    },
+    {
+      "role": "researcher",
+      "size": "standard",
+      "attempt": 2,
+      "tiers": [
+        "agy-high",
+        "zen-hy"
+      ]
+    },
+    {
+      "role": "researcher",
+      "size": "large",
+      "attempt": 1,
+      "tiers": [
+        "agy-medium",
+        "zen-hy"
+      ]
+    },
+    {
+      "role": "researcher",
+      "size": "large",
+      "attempt": 2,
+      "tiers": [
+        "agy-xhigh",
+        "zen-hy"
+      ]
+    },
+    {
+      "role": "vision",
+      "size": "small",
+      "attempt": 1,
+      "tiers": [
+        "agy-high"
+      ]
+    },
+    {
+      "role": "vision",
+      "size": "small",
+      "attempt": 2,
+      "tiers": [
+        "agy-xhigh"
+      ]
+    },
+    {
+      "role": "vision",
+      "size": "standard",
+      "attempt": 1,
+      "tiers": [
+        "agy-high"
+      ]
+    },
+    {
+      "role": "vision",
+      "size": "standard",
+      "attempt": 2,
+      "tiers": [
+        "agy-xhigh"
+      ]
+    },
+    {
+      "role": "vision",
+      "size": "large",
+      "attempt": 1,
+      "tiers": [
+        "agy-xhigh"
+      ]
+    },
+    {
+      "role": "vision",
+      "size": "large",
+      "attempt": 2,
+      "tiers": [
+        "agy-xhigh"
+      ]
+    }
+  ]
+}
