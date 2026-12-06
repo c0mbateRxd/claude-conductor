@@ -546,6 +546,16 @@ $catTabs = @{}; $count = @{}
 foreach ($t in $mySpace.tabs) { if ($t.name -match '^(coders( \d+)?|support)$' -and $t.id -ne $mine.tab) { $catTabs[$t.name] = $t; $count[$t.name] = @($t.terminals).Count } }
 $tabName = Select-Tab $Name $count
 
+# OpenCode's background service connects global MCP servers per folder only after the first request there, so a
+# worker started in a fresh worktree gets no Context7 tools. Warm the folder until context7 reports connected.
+if ($entry.engine -eq 'opencode') {
+  for ($i = 0; $i -lt 8; $i++) {
+    $mcp = Invoke-Native -Exe 'opencode' -Args @('mcp', 'list') -Cwd $workDir -TimeoutSec 30
+    if ($mcp.code -ne 0 -or $mcp.out -match 'context7\s+(connected|failed)') { break }
+    Start-Sleep -Seconds 1
+  }
+}
+
 # Start hidden (no herdr labels) so herdr doesn't auto-place it; then give it a pane where the tiler says.
 $hcArgs = @('run', '--bg', '--json', '--name', $Name, '--cwd', $workDir, '--label', "conductor.tier=$Tier")
 if ($job) { $hcArgs += '--parent', $replyTo, '--outlive-parent', '--no-notify' }
