@@ -32,7 +32,7 @@ function Get-GitIdArgs([string]$Cwd) {
 function Remove-DepLinks([string]$Dir) {
   if (-not (Test-Path -LiteralPath $Dir)) { return }
   Get-ChildItem -LiteralPath $Dir -Force -ErrorAction SilentlyContinue |
-    Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $_.Name -in @('node_modules', '.venv', 'venv') }  # only the links spawn.ps1 makes; a repo's own symlinks stay |
+    Where-Object { ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and $_.Name -in @('node_modules', '.venv', 'venv') } |  # only the links spawn.ps1 makes; a repo's own symlinks stay
     ForEach-Object { Remove-DirLink -Path $_.FullName }
 }
 
