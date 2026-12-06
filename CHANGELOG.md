@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Status and inbox view (`scripts/status.ps1`):** short one-line-per-task summary for desktop and phone viewing, plus `-Inbox` to read unread items and mark them read.
 - **Privacy levels, Zen consent, and chores:** `paid`, `no-train`, `unknown`, and `trains` privacy tags in `reference/roster.json`, `.conductor/private` enforcement, OpenCode Zen consent (`setup.ps1 -ZenConsent yes|no` in `~/.config/conductor/consent.json`), and empty `.conductor/chore/<name>/` folders for chores.
 - **Merge rollback (`scripts/merge.ps1`):** sets a `conductor/start-*` job tag before the first merge, with `merge.ps1 -Rollback <task>` to revert one task and `merge.ps1 -Rollback -Job [-Confirm]` to preview or reset to the job start tag.
-- **Experimental Linux support and platform layer (`scripts/platform.ps1`, `scripts/selftest.ps1`):** cross-platform helpers for PowerShell 5.1, PowerShell 7, and Linux `pwsh` (symlinks on Linux, junctions on Windows, atomic JSON, OS file locks, `Invoke-Native`, and Linux install hints in `setup.ps1`).
+- **Linux support and platform layer (`scripts/platform.ps1`, `scripts/selftest.ps1`):** cross-platform helpers for PowerShell 5.1, PowerShell 7, and Linux `pwsh` (symlinks on Linux, junctions on Windows, atomic JSON, OS file locks, `Invoke-Native`, and Linux install hints in `setup.ps1`).
 
 ### Changed
 
@@ -29,7 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Conductor skill: Opus brainstorms, plans, splits the job into small tasks, routes each to a free worker, and reviews and merges the results.
-- Categorised Herdr tabs that open on demand and tile evenly: `coders`, `coders 2` and so on for `code-*` workers, `support` for the rest. Opus keeps its own tab.
+- Categorised Herdr tabs that open on demand and tile evenly: `coders` tabs for `code-*` workers (a new one opens when one is full), `support` for the rest. Opus keeps its own tab.
 - Pane labels (`<name> · <tier>`) via the `conductor-pane` header mod and the `conductor` layout.
 - Free-only tier table in `spawn.ps1`: agy, OpenCode's built-in free models, OpenRouter `:free` models, and Claude Sonnet/Haiku as a last resort. Paid models are refused.
 - One git worktree per worker under `.conductor/wt/<task>`, with `node_modules`, `.venv` and `venv` shared in. `merge.ps1` commits and merges a worktree or drops it; conflicts are refused without touching your branch.

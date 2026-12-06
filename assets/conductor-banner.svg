@@ -12,7 +12,7 @@
     <text x="48" y="164" font-size="26" font-weight="400" fill="#d0d7de">Opus plans. Free AI workers</text>
     <text x="48" y="200" font-size="26" font-weight="400" fill="#d0d7de">build, check, review and merge.</text>
     <text x="48" y="260" font-size="22" font-weight="400" fill="#9aa4b2">Claude Code skill for the Herdr app</text>
-    <text x="48" y="292" font-size="22" font-weight="400" fill="#9aa4b2">Windows - Linux (experimental) - free models only</text>
+    <text x="48" y="292" font-size="22" font-weight="400" fill="#9aa4b2">Windows - Linux - free models only</text>
   </g>
 
   <!-- Right product motif: Herdr window with tiled worker panes -->
