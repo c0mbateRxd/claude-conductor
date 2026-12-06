@@ -57,6 +57,7 @@ Write each task to `.conductor/tasks/<name>.md`. Names use `<category>-<suffix>`
 
 - `# Files`: one repo-relative forward-slash path or glob per line (changes outside it are reverted/moved).
 - `# Check`: first non-empty line under the heading is the command. It runs as a PowerShell command line in the worktree, so write plain PowerShell (`$l = Get-Content x.txt; if (...) { exit 1 }`) or call a tool (`python -m pytest -q`). Never wrap it in `powershell -Command "..."`: the outer shell expands `$` first.
+- **Safety gate:** before the `# Check`, `check.ps1` judges the task's own diff and fails it for secrets, deleted tests, test/lint config edits, inline suppressions (`eslint-disable`, `@ts-ignore`, `# noqa`, `.skip(`) and case-only name clashes; hits are listed in `state/<name>/check.log` (secrets cut to 4 characters). To allow a deliberate test deletion, config edit or suppression, list that exact path (no glob) in `# Files`. Secrets never pass.
 
 ## 5. Run the pipeline
 
