@@ -510,8 +510,17 @@ function Invoke-MergeOrDrop([string]$Top, [string]$RawName, [bool]$DoDrop) {
       }
       $goalLine = if ($taskFile) { Get-MdSectionFirstLine -Path $taskFile -Heading 'Goal' } else { $null }
       if ([string]::IsNullOrWhiteSpace($goalLine)) { $goalLine = 'merge' }
+      $subject = "${base}: $goalLine"
+      $cmtArgs = @('commit', '-q')
+      if ($subject.Length -le 72) {
+        $cmtArgs += @('-m', $subject)
+      } else {
+        $sp = $subject.Substring(0, 70).LastIndexOf(' ')
+        $prefix = if ($sp -gt ($base.Length + 1)) { $subject.Substring(0, $sp).TrimEnd() } else { $subject.Substring(0, 69) }
+        $cmtArgs += @('-m', ($prefix + '...'), '-m', $goalLine)
+      }
       $idArgs = Get-GitIdArgs $intWt
-      $cmt = Invoke-Native -Exe 'git' -Args ($idArgs + @('commit', '-q', '-m', "${base}: $goalLine")) -Cwd $intWt
+      $cmt = Invoke-Native -Exe 'git' -Args ($idArgs + $cmtArgs) -Cwd $intWt
       if ($cmt.code -ne 0) {
         Reset-IntegrationWt $intWt
         throw "git commit in _integration failed: $($cmt.err)"
@@ -538,6 +547,26 @@ function Invoke-MergeOrDrop([string]$Top, [string]$RawName, [bool]$DoDrop) {
     Write-MergeResult -Path $mergeJsonPath -Result 'merged' -Sha $mergedSha -Files @()
 
     Close-TaskPanes @($RawName, $base, "$base-r2", "sh-chk-$base", "rev-$base")
+    try {
+      $wtResDir = Join-Path $wt (Join-Path '.conductor' 'results')
+      $taskStateDir = Join-Path $stateDir $base
+      $resSrc = @("$base-r2.md", "$base.md") |
+        ForEach-Object { Join-Path $wtResDir $_ } |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+        ForEach-Object { Get-Item -LiteralPath $_ } |
+        Sort-Object LastWriteTimeUtc -Descending |
+        Select-Object -First 1
+      $revSrc = Join-Path $wtResDir "rev-$base.md"
+      $copies = @()
+      if ($resSrc) { $copies += @{ src = $resSrc.FullName; dst = 'result.md' } }
+      if (Test-Path -LiteralPath $revSrc -PathType Leaf) { $copies += @{ src = $revSrc; dst = 'review.md' } }
+      foreach ($c in $copies) {
+        try {
+          [void](New-Item -ItemType Directory -Force -Path $taskStateDir)
+          Copy-Item -LiteralPath $c.src -Destination (Join-Path $taskStateDir $c.dst) -Force -ErrorAction Stop
+        } catch { }
+      }
+    } catch { }
     $gone = Remove-TaskWorktree $Top $wt $branch
     $msg = if ($mergedSha) {
       $shortSha = $mergedSha.Substring(0, [math]::Min(7, $mergedSha.Length))
@@ -618,8 +647,14 @@ function Invoke-MergeSelfTest {
       [IO.File]::WriteAllText((Join-Path $tasksDir "$t.md"), "# Goal`nUpdate for $t`n`n# Check`nexit 0`n")
     }
 
+    $t2LongGoal = 'Update app.txt line 7 with a very long goal description that definitely exceeds seventy two characters in total length'
+    [IO.File]::WriteAllText((Join-Path $tasksDir "$t2.md"), "# Goal`n$t2LongGoal`n`n# Check`nexit 0`n")
+
     # Task 1: edits line 2, committed + approved_tip in state/<t1>.json (v2 path).
     $wt1 = Join-Path $cond (Join-Path 'wt' $t1)
+    $wt1Res = Join-Path $wt1 (Join-Path '.conductor' 'results')
+    New-Item -ItemType Directory -Force -Path $wt1Res | Out-Null
+    [IO.File]::WriteAllText((Join-Path $wt1Res "$t1.md"), "STATUS: done`n")
     $l1 = [string[]]$baseLines.Clone(); $l1[1] = 'line2-by-t1'
     [IO.File]::WriteAllText((Join-Path $wt1 'app.txt'), ($l1 -join "`n") + "`n")
     [void](Run-Git $wt1 @('add', '-A'))
@@ -697,7 +732,9 @@ function Invoke-MergeSelfTest {
     $mj1 = Read-Json -Path (Join-Path $stateDir (Join-Path $t1 'merge.json'))
     Assert-True ($mj1.result -eq 'merged' -and -not [string]::IsNullOrWhiteSpace($mj1.sha)) "t1 merge.json unexpected"
     Assert-True (-not (Test-Path -LiteralPath $wt1)) "t1 worktree still exists"
-    Assert-True ((Run-Git $repo @('log', '-n', '1', '--format=%s')).StartsWith("${t1}:")) "t1 commit message missing prefix"
+    Assert-True (Test-Path -LiteralPath (Join-Path $stateDir (Join-Path $t1 'result.md'))) "t1 result.md not kept"
+    Assert-True ((Run-Git $repo @('log', '-n', '1', '--format=%s')) -eq "${t1}: Update for $t1") "t1 commit subject unexpected"
+    Assert-True ([string]::IsNullOrWhiteSpace((Run-Git $repo @('log', '-n', '1', '--format=%b')))) "t1 short goal should have empty body"
     $jobAfter = Read-Json -Path (Join-Path $stateDir 'job.json')
     Assert-True (-not [string]::IsNullOrWhiteSpace([string]$jobAfter.tag)) "job.json tag not set"
     Assert-True (([IO.File]::ReadAllText((Join-Path $nm 'keep.txt'))) -eq 'dep-ok') "node_modules target damaged"
@@ -708,6 +745,10 @@ function Invoke-MergeSelfTest {
     Assert-True ($r2.out.Trim() -match "^merged $t2 ") "t2 line unexpected: $($r2.out)"
     $mj2 = Read-Json -Path (Join-Path $stateDir (Join-Path $t2 'merge.json'))
     Assert-True ($mj2.result -eq 'merged') "t2 merge.json result=$($mj2.result)"
+    $t2Subj = Run-Git $repo @('log', '-n', '1', '--format=%s')
+    $t2Body = Run-Git $repo @('log', '-n', '1', '--format=%b')
+    Assert-True ($t2Subj.Length -le 72 -and $t2Subj.EndsWith('...')) "t2 long goal subject invalid: $t2Subj"
+    Assert-True ($t2Body.Trim() -eq $t2LongGoal) "t2 body missing full goal: $t2Body"
     $mainContent = [IO.File]::ReadAllText((Join-Path $repo 'app.txt'))
     Assert-True ($mainContent -match 'line2-by-t1' -and $mainContent -match 'line7-by-t2') "merged file missing t1/t2 changes"
 
