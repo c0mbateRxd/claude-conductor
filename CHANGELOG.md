@@ -4,7 +4,26 @@ All notable changes to this project are listed here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [2.0.0] - 2026-12-06
+
+### Added
+
+- **Clock pane (`sh-pipeline`):** `advance.ps1 -Plan` writes per-task state under `.conductor/state/` and starts a clock pane running `advance.ps1 -All` every 20 seconds, shifting all deadlines forward after sleep gaps over 2 minutes and sending Opus one summary when no task is active.
+- **Role-based roster (`reference/roster.json`, `scripts/roster.ps1`):** static model roster with `Select-Tier`, `agy usage` quota routing (preferring OpenCode Zen below 20% 5-hour quota for non-security tasks), rate-limit circuit breakers, and `-r2` rework escalation (`-Role`, `-Size`, `-Security` in `spawn.ps1`).
+- **Check, review, and merge pipeline (`scripts/check.ps1`, `rev-*`, `scripts/merge.ps1`):** automated task `# Check` execution in `sh-chk-<task>`, independent fresh-context review (`rev-<task>`) for `standard`, `large`, and `security=yes` tasks, and `_integration`-worktree squashes with `.conductor/project.md` whole-project checks before fast-forwarding your branch.
+- **Unattended worker questions (`scripts/ask.ps1`):** writes questions to `.conductor/state/<name>/question.json` and `inbox.jsonl`, wakes Opus only when Claude 5-hour quota is above 10%, and falls back to the worker's proposed default after 15 minutes (`ask.ps1 -Answer` delivers Opus replies).
+- **Status and inbox view (`scripts/status.ps1`):** short one-line-per-task summary for desktop and phone viewing, plus `-Inbox` to read unread items and mark them read.
+- **Privacy levels, Zen consent, and chores:** `paid`, `no-train`, `unknown`, and `trains` privacy tags in `reference/roster.json`, `.conductor/private` enforcement, OpenCode Zen consent (`setup.ps1 -ZenConsent yes|no` in `~/.config/conductor/consent.json`), and empty `.conductor/chore/<name>/` folders for chores.
+- **Merge rollback (`scripts/merge.ps1`):** sets a `conductor/start-*` job tag before the first merge, with `merge.ps1 -Rollback <task>` to revert one task and `merge.ps1 -Rollback -Job [-Confirm]` to preview or reset to the job start tag.
+- **Experimental Linux support and platform layer (`scripts/platform.ps1`, `scripts/selftest.ps1`):** cross-platform helpers for PowerShell 5.1, PowerShell 7, and Linux `pwsh` (symlinks on Linux, junctions on Windows, atomic JSON, OS file locks, `Invoke-Native`, and Linux install hints in `setup.ps1`).
+
+### Changed
+
+- **Low-turn Opus orchestration (`SKILL.md`, `reference/worker.md`):** workers write `.conductor/results/<name>.md` (`STATUS: done|failed|blocked`) and close with `hc kill <name>` instead of sending `done` reports; panes spawn with `--parent <opus> --outlive-parent --no-notify`.
+- **State-backed resume (`advance.ps1 -Resume`):** reattaches `job.json` to the current terminal ID, restarts `sh-pipeline` if needed, and resumes from `.conductor/state/*.json`.
+- **Docs and diagram (`README.md`, `reference/routing.md`):** rewritten for v2 with `assets/workflow-v2.svg`, comparison table, collapsible reference sections, and role/privacy routing reference.
+
+## [1.0.0]
 
 ### Added
 
