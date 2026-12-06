@@ -33,7 +33,7 @@ Built for the **$20 Claude plan**, and for anyone with **Gemini (agy)** on the s
 | **Opus as planner only** | Opus plans, answers questions and handles tasks that fail twice. Everything else costs it 0 tokens. |
 | **Free workers** | Code is written by agy (Gemini) and OpenCode Zen free models. Claude Sonnet is only a last resort for security fixes. |
 | **A clock that keeps going** | The `sh-pipeline` pane checks, reviews and merges every 20 seconds, even while you or Opus are away. |
-| **Safe merges** | Each task works in its own git copy. Nothing reaches your branch until its check, a second model's review and your whole-project check all pass. |
+| **Safe merges** | Each task works in its own git copy. Nothing reaches your branch until a safety check, the task's own check, a second model's review and your whole-project check all pass. |
 | **Every worker visible** | Each worker, check, reviewer and merge gets its own labelled pane, tiled into tabs. |
 | **Privacy rules** | You choose which models may see your code. One file keeps a repo on paid plans only. |
 
@@ -140,9 +140,9 @@ Scripts live in `~/.claude/skills/conductor/scripts/`.
 
 1. **Plan.** Opus writes one small task file per change in `.conductor/tasks/`, each with its goal, the files it may touch and a check command. Then it starts the clock with `advance.ps1 -Plan` and goes quiet.
 2. **Build.** The clock starts a worker per task, on a model picked by role and size from `reference/roster.json`. Each worker edits its own git worktree in `.conductor/wt/<task>`, writes `STATUS: done` and closes its own pane.
-3. **Verify.** `check.ps1` runs the task's check. Standard, large and security tasks then get a fresh model as reviewer. A failure gets one retry on a stronger model, with the error attached.
+3. **Verify.** `check.ps1` first runs a safety check on the task's own changes: leaked keys, deleted tests, edited test or lint settings, silencing comments like `eslint-disable`, and file names that differ only by case. Then it runs the task's check. Standard, large and security tasks then get a fresh model as reviewer. A failure gets one retry on a stronger model, with the end of the error attached.
 4. **Land.** `merge.ps1` squashes the exact commit the reviewer approved, runs your whole-project check in a separate `_integration` copy, and only then fast-forwards your branch.
-5. **Opus wakes up** only for a worker's question, a task that failed twice, a merge blocked over 30 minutes, and one summary at the end.
+5. **Opus wakes up** only for a worker's question, a task that failed twice (the message says why), a merge blocked over 30 minutes, and one summary at the end that shows how often each model passed, for example `agy-medium 3/3`.
 
 The full design is in [the design doc](docs/designs/conductor-v2.md).
 
@@ -186,15 +186,18 @@ Bars turn amber under 50% and red under 20%. Hover any item for details. It all 
 
 | Engine | Used for | Privacy | Limits |
 |---|---|---|---|
-| **agy** (Gemini, Google account) | Most coding, reviews and research | Paid plan | 5-hour and weekly quota. Under 20% left, routine work moves to Zen; at 0% tasks wait for the reset. |
-| **OpenCode Zen** (`deepseek`, `hy4`) | Coding when agy is low | No retention, no training (per OpenCode) | Daily cap. Code goes here only if you say yes in setup. |
-| **OpenRouter** free models | Chores only, in empty folders without your code | May train on prompts | 50 requests a day (1000 after buying 10 credits) |
+| **agy** (Gemini, Google account) | Standard and large coding, security work, reviews and research | Paid plan | 5-hour and weekly quota. Under 20% left, routine work moves to Zen; at 0% tasks wait for the reset. |
+| **OpenCode Zen** (`deepseek`, `hy4`) | Small coding tasks first, and anything when agy is low | No retention, no training (per OpenCode) | Daily cap. Code goes here only if you say yes in setup. |
+| **OpenRouter** free models | Chores in empty folders; reading code for Opus only if you allow training | May train on prompts | 50 requests a day (1000 after buying 10 credits) |
 | **Claude Sonnet / Haiku** | Second attempt on security tasks only | Your Claude plan | Shares your Claude quota |
 
 - **Zen consent:** change it any time with `setup.ps1 -ZenConsent yes` or `no`. Without consent, code stays on agy.
+- **Models that may train** (OpenRouter, and Zen's `mimo`) never see your code unless you run `setup.ps1 -AllowTraining yes`. Then they may read code to summarise it for Opus, and `mimo` may take small coding tasks as a last fallback. They never review and never write standard, large or security code. `status.ps1` shows `privacy: strict`, `zen` or `all`.
 - **Private repos:** create an empty `.conductor/private` file to keep that repo's code on paid plans (agy and Claude) only.
 - **Allow-list:** `spawn.ps1` launches only models listed in `reference/roster.json`, and never Opus.
 - **Rate limits:** a model that hits its limit is skipped until it resets, and the task moves to the next one.
+- **Model check:** `openrouter-check.ps1 -Models` warns when your OpenRouter key can spend credits, and lists models in `roster.json` that are gone or have a new benchmark score. It never edits the file.
+- **Results:** every attempt is logged to `~/.config/conductor/outcomes.jsonl` (model, result, time taken), so you can see which models pass.
 
 ## FAQ
 
@@ -216,6 +219,13 @@ agy and Claude ask "trust this folder?" the first time they open a new worktree.
 <summary><strong>What happens if my laptop sleeps or Opus runs out of quota?</strong></summary>
 
 The clock keeps checking, reviewing and merging without Opus. After a sleep, deadlines shift forward by the time you were away. Questions fall back to the worker's own default after 15 minutes. Tasks waiting on agy's quota pause until it resets.
+
+</details>
+
+<details>
+<summary><strong>A task failed with <code>gate:</code> in its status</strong></summary>
+
+The safety check found something in that task's own changes. `.conductor/state/<task>/check.log` lists each hit as `<rule>: <file>:<line>`, with keys cut to their first 4 characters. If the task really should delete a test, edit a test or lint setting, or add a silencing comment, list that exact file (no wildcards) under `# Files` in the task. Leaked keys never pass.
 
 </details>
 
@@ -257,6 +267,8 @@ No. Windows and Linux only.
 | Rules every worker follows | `reference/worker.md` |
 | Coder panes per tab | `$CoderCap` at the top of `scripts/spawn.ps1` |
 | Zen consent | `setup.ps1 -ZenConsent yes` or `no` |
+| Let models that may train see code | `setup.ps1 -AllowTraining yes` or `no` |
+| Mistakes Opus should not repeat | `~/.config/conductor/lessons.md` (Opus keeps it; 30 lines at most) |
 | Keep one repo on paid plans | an empty `.conductor/private` file in that repo |
 
 </details>
@@ -271,9 +283,9 @@ claude-conductor/
 |-- scripts/
 |   |-- advance.ps1            the clock and task states (-Plan, -Resume, -Retry, -Drop)
 |   |-- ask.ps1                worker questions, with a 15-minute default
-|   |-- check.ps1              runs a task's check in its worktree
+|   |-- check.ps1              safety check, then the task's check in its worktree
 |   |-- merge.ps1              integration merge, project check, -Rollback
-|   |-- openrouter-check.ps1   OpenRouter free limit; -SetKey saves your key
+|   |-- openrouter-check.ps1   OpenRouter free limit; -SetKey saves your key; -Models compares models
 |   |-- platform.ps1           Windows/Linux helpers (links, locks, safe JSON writes)
 |   |-- roster.ps1             picks a model, reads agy quota, tracks rate limits
 |   |-- selftest.ps1           self-tests
