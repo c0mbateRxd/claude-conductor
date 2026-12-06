@@ -1,0 +1,242 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 760" width="1280" height="760" role="img" aria-labelledby="title desc">
+  <title id="title">Herdr desktop app during a conductor v2 run</title>
+  <desc id="desc">Dark Herdr window with a sidebar of spaces and agents, opus, coders, and support tabs, four tiled coder panes, an inset preview of the three support panes, and the conductor status bar with live quotas.</desc>
+
+  <!-- solid backdrop for GitHub light and dark themes -->
+  <rect width="1280" height="760" rx="16" fill="#0f1720"/>
+  <rect x="0.75" y="0.75" width="1278.5" height="758.5" rx="15.25" fill="none" stroke="#30363d" stroke-width="1.5"/>
+
+  <!-- window -->
+  <rect x="24" y="24" width="1232" height="712" rx="12" fill="#0b121a"/>
+  <path d="M36,24 H232 V664 H24 V36 A12,12 0 0 1 36,24 Z" fill="#121a24"/>
+  <line x1="232" y1="24" x2="232" y2="664" stroke="#30363d" stroke-width="1.5"/>
+
+  <!-- tab strip -->
+  <path d="M232,24 H1244 A12,12 0 0 1 1256,36 V80 H232 Z" fill="#0b121a"/>
+  <line x1="232" y1="80" x2="1256" y2="80" stroke="#30363d" stroke-width="1.5"/>
+
+  <g font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif">
+    <!-- active tab -->
+    <rect x="352" y="36" width="104" height="32" rx="8" fill="#1a2430" stroke="#30363d" stroke-width="1.5"/>
+
+    <!-- tab terminal icons -->
+    <g stroke="#8b949e" stroke-width="1.5" fill="none">
+      <rect x="256" y="47" width="12" height="10" rx="2"/>
+      <path d="M259,50 l2.5,2 l-2.5,2"/>
+      <line x1="263" y1="54" x2="266" y2="54"/>
+      <rect x="480" y="47" width="12" height="10" rx="2"/>
+      <path d="M483,50 l2.5,2 l-2.5,2"/>
+      <line x1="487" y1="54" x2="490" y2="54"/>
+    </g>
+    <g stroke="#e6edf3" stroke-width="1.5" fill="none">
+      <rect x="364" y="47" width="12" height="10" rx="2"/>
+      <path d="M367,50 l2.5,2 l-2.5,2"/>
+      <line x1="371" y1="54" x2="374" y2="54"/>
+    </g>
+
+    <!-- tab labels -->
+    <text x="276" y="57" font-size="15" fill="#8b949e">opus</text>
+    <text x="384" y="57" font-size="15" font-weight="600" fill="#e6edf3">coders</text>
+    <text x="500" y="57" font-size="15" fill="#8b949e">support</text>
+
+    <!-- sidebar -->
+    <rect x="40" y="40" width="24" height="24" rx="6" fill="#3b82f6"/>
+    <text x="52" y="57" text-anchor="middle" font-size="13" font-weight="600" fill="#0b121a">H</text>
+    <text x="74" y="58" font-size="17" font-weight="600" fill="#e6edf3">Herdr</text>
+
+    <text x="40" y="112" font-size="13" fill="#8b949e">Spaces</text>
+    <rect x="36" y="124" width="184" height="36" rx="8" fill="#1a2430"/>
+    <rect x="48" y="132" width="20" height="20" rx="5" fill="#30363d"/>
+    <text x="58" y="146" text-anchor="middle" font-size="13" font-weight="600" fill="#e6edf3">m</text>
+    <text x="78" y="147" font-size="14" fill="#e6edf3">my-project</text>
+
+    <text x="40" y="196" font-size="13" fill="#8b949e">Agents</text>
+    <circle cx="44" cy="216" r="3" fill="#22c55e"/>
+    <text x="54" y="221" font-size="13" fill="#8b949e">Working <tspan fill="#e6edf3">7</tspan></text>
+
+    <g>
+      <rect x="40" y="240" width="18" height="18" rx="4" fill="#1a2430" stroke="#30363d" stroke-width="1.5"/>
+      <rect x="46" y="246" width="6" height="6" rx="1.5" fill="#8b949e"/>
+      <text x="68" y="254" font-size="14" fill="#c9d1d9">code-auth</text>
+      <circle cx="212" cy="249" r="3" fill="#22c55e"/>
+    </g>
+    <g>
+      <rect x="40" y="272" width="18" height="18" rx="4" fill="#1a2430" stroke="#30363d" stroke-width="1.5"/>
+      <rect x="46" y="278" width="6" height="6" rx="1.5" fill="#8b949e"/>
+      <text x="68" y="286" font-size="14" fill="#c9d1d9">code-api</text>
+      <circle cx="212" cy="281" r="3" fill="#22c55e"/>
+    </g>
+    <g>
+      <rect x="40" y="304" width="18" height="18" rx="4" fill="#1a2430" stroke="#30363d" stroke-width="1.5"/>
+      <rect x="46" y="310" width="6" height="6" rx="1.5" fill="#8b949e"/>
+      <text x="68" y="318" font-size="14" fill="#c9d1d9">code-ui</text>
+      <circle cx="212" cy="313" r="3" fill="#22c55e"/>
+    </g>
+    <g>
+      <rect x="40" y="336" width="18" height="18" rx="4" fill="#1a2430" stroke="#30363d" stroke-width="1.5"/>
+      <rect x="46" y="342" width="6" height="6" rx="1.5" fill="#8b949e"/>
+      <text x="68" y="350" font-size="14" fill="#c9d1d9">code-db</text>
+      <circle cx="212" cy="345" r="3" fill="#22c55e"/>
+    </g>
+    <g>
+      <rect x="40" y="368" width="18" height="18" rx="4" fill="#1a2430" stroke="#30363d" stroke-width="1.5"/>
+      <rect x="46" y="374" width="6" height="6" rx="1.5" fill="#8b949e"/>
+      <text x="68" y="382" font-size="14" fill="#c9d1d9">sh-pipeline</text>
+      <circle cx="212" cy="377" r="3" fill="#22c55e"/>
+    </g>
+    <g>
+      <rect x="40" y="400" width="18" height="18" rx="4" fill="#1a2430" stroke="#30363d" stroke-width="1.5"/>
+      <rect x="46" y="406" width="6" height="6" rx="1.5" fill="#8b949e"/>
+      <text x="68" y="414" font-size="14" fill="#c9d1d9">sh-chk-api</text>
+      <circle cx="212" cy="409" r="3" fill="#22c55e"/>
+    </g>
+    <g>
+      <rect x="40" y="432" width="18" height="18" rx="4" fill="#1a2430" stroke="#30363d" stroke-width="1.5"/>
+      <rect x="46" y="438" width="6" height="6" rx="1.5" fill="#8b949e"/>
+      <text x="68" y="446" font-size="14" fill="#c9d1d9">rev-auth</text>
+      <circle cx="212" cy="441" r="3" fill="#22c55e"/>
+    </g>
+
+    <line x1="40" y1="612" x2="216" y2="612" stroke="#30363d" stroke-width="1.5"/>
+    <circle cx="48" cy="638" r="6" fill="none" stroke="#8b949e" stroke-width="1.5"/>
+    <circle cx="48" cy="638" r="2" fill="#8b949e"/>
+    <text x="68" y="643" font-size="14" fill="#c9d1d9">Settings</text>
+
+    <!-- coders tab: 4 tiled worker panes -->
+    <g>
+      <rect x="248" y="96" width="488" height="168" rx="8" fill="#111a24" stroke="#30363d" stroke-width="1.5"/>
+      <circle cx="264" cy="114" r="4" fill="#22c55e"/>
+      <text x="278" y="119" font-size="14" font-weight="600" fill="#e6edf3">code-auth<tspan font-weight="400" fill="#8b949e"> · agy-high</tspan></text>
+      <line x1="248" y1="132" x2="736" y2="132" stroke="#263241" stroke-width="1.5"/>
+      <g font-family="Cascadia Code, Consolas, monospace" font-size="14" fill="#9fb0c2">
+        <text x="264" y="160">editing src/auth/jwt.py</text>
+        <text x="264" y="186">pytest tests/test_auth.py -&gt; 14 passed</text>
+        <text x="264" y="212" fill="#22c55e">STATUS: done</text>
+      </g>
+    </g>
+
+    <g>
+      <rect x="752" y="96" width="488" height="168" rx="8" fill="#111a24" stroke="#30363d" stroke-width="1.5"/>
+      <circle cx="768" cy="114" r="4" fill="#22c55e"/>
+      <text x="782" y="119" font-size="14" font-weight="600" fill="#e6edf3">code-api<tspan font-weight="400" fill="#8b949e"> · zen-deepseek</tspan></text>
+      <line x1="752" y1="132" x2="1240" y2="132" stroke="#263241" stroke-width="1.5"/>
+      <g font-family="Cascadia Code, Consolas, monospace" font-size="14" fill="#9fb0c2">
+        <text x="768" y="160">reading openapi.json</text>
+        <text x="768" y="186">writing src/routes/orders.py</text>
+        <text x="768" y="212">running check...</text>
+      </g>
+    </g>
+
+    <g>
+      <rect x="248" y="280" width="488" height="168" rx="8" fill="#111a24" stroke="#30363d" stroke-width="1.5"/>
+      <circle cx="264" cy="298" r="4" fill="#22c55e"/>
+      <text x="278" y="303" font-size="14" font-weight="600" fill="#e6edf3">code-ui<tspan font-weight="400" fill="#8b949e"> · agy-high</tspan></text>
+      <line x1="248" y1="316" x2="736" y2="316" stroke="#263241" stroke-width="1.5"/>
+      <g font-family="Cascadia Code, Consolas, monospace" font-size="14" fill="#9fb0c2">
+        <text x="264" y="344">editing app/dashboard/page.tsx</text>
+        <text x="264" y="370">npm run build -&gt; 0 errors</text>
+        <text x="264" y="396" fill="#22c55e">STATUS: done</text>
+      </g>
+    </g>
+
+    <g>
+      <rect x="752" y="280" width="488" height="168" rx="8" fill="#111a24" stroke="#30363d" stroke-width="1.5"/>
+      <circle cx="768" cy="298" r="4" fill="#22c55e"/>
+      <text x="782" y="303" font-size="14" font-weight="600" fill="#e6edf3">code-db<tspan font-weight="400" fill="#8b949e"> · agy-xhigh</tspan></text>
+      <line x1="752" y1="316" x2="1240" y2="316" stroke="#263241" stroke-width="1.5"/>
+      <g font-family="Cascadia Code, Consolas, monospace" font-size="14" fill="#9fb0c2">
+        <text x="768" y="344">editing migrations/004_tokens.sql</text>
+        <text x="768" y="370">alembic upgrade head</text>
+        <text x="768" y="396">running check...</text>
+      </g>
+    </g>
+
+    <!-- support tab inset strip -->
+    <g>
+      <rect x="248" y="464" width="992" height="184" rx="10" fill="#0e1620" stroke="#30363d" stroke-width="1.5"/>
+      <g stroke="#8b949e" stroke-width="1.5" fill="none">
+        <rect x="264" y="475" width="12" height="10" rx="2"/>
+        <path d="M267,478 l2.5,2 l-2.5,2"/>
+        <line x1="271" y1="482" x2="274" y2="482"/>
+      </g>
+      <text x="284" y="485" font-size="13" font-weight="600" fill="#e6edf3">support<tspan font-weight="400" fill="#8b949e"> · tab inset</tspan></text>
+      <text x="1224" y="485" text-anchor="end" font-size="13" fill="#8b949e">pipeline, checks &amp; reviews</text>
+      <line x1="248" y1="496" x2="1240" y2="496" stroke="#263241" stroke-width="1.5"/>
+
+      <!-- sh-pipeline -->
+      <rect x="260" y="508" width="312" height="128" rx="8" fill="#111a24" stroke="#30363d" stroke-width="1.5"/>
+      <circle cx="276" cy="524" r="4" fill="#22c55e"/>
+      <text x="290" y="529" font-size="13" font-weight="600" fill="#e6edf3">sh-pipeline</text>
+      <line x1="260" y1="540" x2="572" y2="540" stroke="#263241" stroke-width="1.5"/>
+      <g font-family="Cascadia Code, Consolas, monospace" font-size="13" fill="#9fb0c2">
+        <text x="276" y="564">code-auth spawned -&gt; checking</text>
+        <text x="276" y="588">code-auth check ok -&gt; rev-auth</text>
+        <text x="276" y="612">code-ui spawned -&gt; checking</text>
+      </g>
+
+      <!-- sh-chk-api -->
+      <rect x="588" y="508" width="312" height="128" rx="8" fill="#111a24" stroke="#30363d" stroke-width="1.5"/>
+      <circle cx="604" cy="524" r="4" fill="#22c55e"/>
+      <text x="618" y="529" font-size="13" font-weight="600" fill="#e6edf3">sh-chk-api</text>
+      <line x1="588" y1="540" x2="900" y2="540" stroke="#263241" stroke-width="1.5"/>
+      <g font-family="Cascadia Code, Consolas, monospace" font-size="13" fill="#9fb0c2">
+        <text x="604" y="564">pytest tests/test_api.py -q</text>
+        <text x="604" y="588">28 passed in 1.4s</text>
+        <text x="604" y="612" fill="#22c55e">check passed</text>
+      </g>
+
+      <!-- rev-auth -->
+      <rect x="916" y="508" width="312" height="128" rx="8" fill="#111a24" stroke="#30363d" stroke-width="1.5"/>
+      <circle cx="932" cy="524" r="4" fill="#22c55e"/>
+      <text x="946" y="529" font-size="13" font-weight="600" fill="#e6edf3">rev-auth<tspan font-weight="400" fill="#8b949e"> · agy-high</tspan></text>
+      <line x1="916" y1="540" x2="1228" y2="540" stroke="#263241" stroke-width="1.5"/>
+      <g font-family="Cascadia Code, Consolas, monospace" font-size="13" fill="#9fb0c2">
+        <text x="932" y="564">reviewing src/auth/jwt.py</text>
+        <text x="932" y="588">0 bugs, 0 safety issues</text>
+        <text x="932" y="612" fill="#22c55e">pass</text>
+      </g>
+    </g>
+
+    <!-- herdr bar -->
+    <rect x="24" y="664" width="1232" height="32" fill="#0e1620"/>
+    <line x1="24" y1="664" x2="1256" y2="664" stroke="#30363d" stroke-width="1.5"/>
+    <text x="40" y="685" font-size="13" fill="#8b949e">This computer · 7 agents</text>
+
+    <!-- conductor status bar -->
+    <path d="M24,696 H1256 V724 A12,12 0 0 1 1244,736 H36 A12,12 0 0 1 24,724 Z" fill="#121a24"/>
+    <line x1="24" y1="696" x2="1256" y2="696" stroke="#30363d" stroke-width="1.5"/>
+
+    <rect x="40" y="705" width="88" height="22" rx="11" fill="#3b82f6"/>
+    <text x="84" y="720" text-anchor="middle" font-size="13" font-weight="600" fill="#0b121a">conductor</text>
+
+    <circle cx="148" cy="716" r="3.5" fill="#22c55e"/>
+    <text x="158" y="720" font-size="13" fill="#c9d1d9">coders 4</text>
+    <circle cx="236" cy="716" r="3.5" fill="#22c55e"/>
+    <text x="246" y="720" font-size="13" fill="#c9d1d9">support 3</text>
+    <circle cx="328" cy="716" r="3.5" fill="#8b949e"/>
+    <text x="338" y="720" font-size="13" fill="#8b949e">0 need you</text>
+
+    <!-- agy quota -->
+    <text x="720" y="720" font-size="13" fill="#8b949e">agy 5h</text>
+    <rect x="768" y="713" width="40" height="6" rx="3" fill="#30363d"/>
+    <rect x="768" y="713" width="31.2" height="6" rx="3" fill="#3b82f6"/>
+    <text x="816" y="720" font-size="13" fill="#e6edf3">78%</text>
+    <line x1="858" y1="706" x2="858" y2="726" stroke="#30363d" stroke-width="1.5"/>
+
+    <!-- Claude quota -->
+    <text x="874" y="720" font-size="13" fill="#8b949e">Claude 5h</text>
+    <rect x="942" y="713" width="40" height="6" rx="3" fill="#30363d"/>
+    <rect x="942" y="713" width="30.8" height="6" rx="3" fill="#3b82f6"/>
+    <text x="990" y="720" font-size="13" fill="#e6edf3">77%</text>
+    <line x1="1032" y1="706" x2="1032" y2="726" stroke="#30363d" stroke-width="1.5"/>
+
+    <!-- OpenRouter quota -->
+    <text x="1048" y="720" font-size="13" fill="#8b949e">OpenRouter</text>
+    <rect x="1128" y="713" width="40" height="6" rx="3" fill="#30363d"/>
+    <rect x="1128" y="713" width="32.8" height="6" rx="3" fill="#3b82f6"/>
+    <text x="1176" y="720" font-size="13" fill="#e6edf3">41/50</text>
+  </g>
+
+  <!-- window border -->
+  <rect x="24" y="24" width="1232" height="712" rx="12" fill="none" stroke="#30363d" stroke-width="1.5"/>
+</svg>
