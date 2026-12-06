@@ -159,7 +159,7 @@
         <path d="M267,478 l2.5,2 l-2.5,2"/>
         <line x1="271" y1="482" x2="274" y2="482"/>
       </g>
-      <text x="284" y="485" font-size="13" font-weight="600" fill="#e6edf3">support<tspan font-weight="400" fill="#8b949e"> · tab inset</tspan></text>
+      <text x="284" y="485" font-size="13" font-weight="600" fill="#e6edf3">support<tspan font-weight="400" fill="#8b949e"> · 3 panes</tspan></text>
       <text x="1224" y="485" text-anchor="end" font-size="13" fill="#8b949e">pipeline, checks &amp; reviews</text>
       <line x1="248" y1="496" x2="1240" y2="496" stroke="#263241" stroke-width="1.5"/>
 
