@@ -526,9 +526,33 @@ function Get-UnreadInboxCount([string]$StateDir) {
   }
   if ($bytes.Length -le $offset) { return 0 }
   $chunk = [Text.Encoding]::UTF8.GetString($bytes, $offset, $bytes.Length - $offset)
+  $answerTimes = @{}
   $count = 0
   foreach ($line in ($chunk -split "\r?\n")) {
-    if ($line.Trim()) { $count++ }
+    $trimmed = $line.Trim()
+    if (-not $trimmed) { continue }
+    $item = $null
+    try { $item = ConvertFrom-Json -InputObject $trimmed } catch { $item = $null }
+    if ($null -ne $item -and [string](Get-Prop $item 'kind' '') -eq 'question') {
+      $taskName = [string](Get-Prop $item 'task' '')
+      if (-not [string]::IsNullOrWhiteSpace($taskName)) {
+        if (-not $answerTimes.ContainsKey($taskName)) {
+          $ansDt = $null
+          try {
+            $ansPath = Join-Path (Join-Path $StateDir $taskName) 'answer.json'
+            if (Test-Path -LiteralPath $ansPath -PathType Leaf) {
+              $ansObj = Read-Json -Path $ansPath
+              if ($ansObj) { $ansDt = ConvertTo-UtcDateTime (Get-Prop $ansObj 'at') }
+            }
+          } catch {}
+          $answerTimes[$taskName] = $ansDt
+        }
+        $itemDt = ConvertTo-UtcDateTime (Get-Prop $item 'at')
+        $ansAt = $answerTimes[$taskName]
+        if ($null -ne $itemDt -and $null -ne $ansAt -and $ansAt -gt $itemDt) { continue }
+      }
+    }
+    $count++
   }
   $count
 }
@@ -662,30 +686,56 @@ function Clear-PaneOutputs {
   }
 }
 
-function Remove-TaskWorktreeAndBranch {
-  param([string]$Repo, [string]$TaskName)
-  $condDir = Join-Path $Repo '.conductor'
-  $wt = Join-Path (Join-Path $condDir 'wt') $TaskName
-  if (Test-Path -LiteralPath $wt) {
-    foreach ($d in (Get-ChildItem -LiteralPath $wt -Force -Directory -ErrorAction SilentlyContinue)) {
+function Remove-WorktreeAndBranch {
+  param([string]$Repo, [string]$WtPath, [string]$BranchName)
+  if (Test-Path -LiteralPath $WtPath) {
+    foreach ($d in (Get-ChildItem -LiteralPath $WtPath -Force -Directory -ErrorAction SilentlyContinue)) {
       if ($d.Attributes -band [IO.FileAttributes]::ReparsePoint) {
         try { Remove-DirLink -Path $d.FullName } catch {}
       }
     }
-    $null = Invoke-Git -ArgList @('worktree', 'remove', '--force', $wt) -Cwd $Repo
-    if (Test-Path -LiteralPath $wt) {
-      $hasReparse = @(Get-ChildItem -LiteralPath $wt -Force -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }).Count -gt 0
+    $null = Invoke-Git -ArgList @('worktree', 'remove', '--force', $WtPath) -Cwd $Repo
+    if (Test-Path -LiteralPath $WtPath) {
+      $hasReparse = @(Get-ChildItem -LiteralPath $WtPath -Force -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }).Count -gt 0
       if (-not $hasReparse) {
-        Remove-Item -LiteralPath $wt -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $WtPath -Recurse -Force -ErrorAction SilentlyContinue
         $null = Invoke-Git -ArgList @('worktree', 'prune') -Cwd $Repo
       }
     }
   }
+  if ($BranchName) {
+    $null = Invoke-Git -ArgList @('branch', '-D', $BranchName) -Cwd $Repo
+  }
+}
+
+function Remove-TaskWorktreeAndBranch {
+  param([string]$Repo, [string]$TaskName)
+  $condDir = Join-Path $Repo '.conductor'
+  $wt = Join-Path (Join-Path $condDir 'wt') $TaskName
+  try {
+    $wtRes = Join-Path $wt '.conductor/results'
+    if (Test-Path -LiteralPath $wtRes -PathType Container) {
+      $taskStateDir = Join-Path (Join-Path $condDir 'state') $TaskName
+      $r2Path = Join-Path $wtRes "$TaskName-r2.md"
+      $r1Path = Join-Path $wtRes "$TaskName.md"
+      $candidates = @($r2Path, $r1Path | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | ForEach-Object { Get-Item -LiteralPath $_ })
+      if ($candidates.Count -gt 0) {
+        $newest = $candidates | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+        if (-not (Test-Path -LiteralPath $taskStateDir)) { New-Item -ItemType Directory -Force -Path $taskStateDir | Out-Null }
+        Copy-Item -LiteralPath $newest.FullName -Destination (Join-Path $taskStateDir 'result.md') -Force
+      }
+      $revPath = Join-Path $wtRes "rev-$TaskName.md"
+      if (Test-Path -LiteralPath $revPath -PathType Leaf) {
+        if (-not (Test-Path -LiteralPath $taskStateDir)) { New-Item -ItemType Directory -Force -Path $taskStateDir | Out-Null }
+        Copy-Item -LiteralPath $revPath -Destination (Join-Path $taskStateDir 'review.md') -Force
+      }
+    }
+  } catch {}
+  Remove-WorktreeAndBranch -Repo $Repo -WtPath $wt -BranchName "conductor/$TaskName"
   $choreDir = Join-Path (Join-Path $condDir 'chore') $TaskName
   if (Test-Path -LiteralPath $choreDir) {
     Remove-Item -LiteralPath $choreDir -Recurse -Force -ErrorAction SilentlyContinue
   }
-  $null = Invoke-Git -ArgList @('branch', '-D', "conductor/$TaskName") -Cwd $Repo
 }
 
 function Test-AllowedFile([string]$RelPath, [string[]]$Patterns) {
@@ -1026,6 +1076,11 @@ function Add-TaskAttempt {
       $line = ($outcome | ConvertTo-Json -Compress) + "`n"
       $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
       [IO.File]::AppendAllText($script:OutcomesPath, $line, $utf8NoBom)
+      $allLines = [IO.File]::ReadAllLines($script:OutcomesPath)
+      if ($allLines.Length -gt 1000) {
+        $keep = $allLines[($allLines.Length - 1000)..($allLines.Length - 1)]
+        [IO.File]::WriteAllText($script:OutcomesPath, (($keep -join "`n") + "`n"), $utf8NoBom)
+      }
     }
   } catch {}
 }
@@ -2048,7 +2103,27 @@ function Invoke-AdvanceAll {
     $summary = "$($status.merged) merged, $($status.failed) failed, $($status.blocked) blocked, $unread inbox"
     $failedNames = @($snapshot.Keys | Where-Object { $snapshot[$_].state -eq 'failed' } | Sort-Object)
     if ($failedNames.Count -gt 0) { $summary += "; failed: $($failedNames -join ', ')" }
+    $tierStats = @{}
+    foreach ($k in $snapshot.Keys) {
+      foreach ($att in @(Get-Prop $snapshot[$k] 'attempts' @())) {
+        $t = [string](Get-Prop $att 'tier' '')
+        if ([string]::IsNullOrWhiteSpace($t)) { continue }
+        $r = [string](Get-Prop $att 'result' '')
+        if ($r -notin @('merged', 'failed')) { continue }
+        if (-not $tierStats.ContainsKey($t)) { $tierStats[$t] = @{ pass = 0; total = 0 } }
+        $tierStats[$t].total++
+        if ($r -eq 'merged') { $tierStats[$t].pass++ }
+      }
+    }
+    if ($tierStats.Count -gt 0) {
+      $modelParts = foreach ($t in ($tierStats.Keys | Sort-Object)) { "$t $($tierStats[$t].pass)/$($tierStats[$t].total)" }
+      $summary += "; models: $($modelParts -join ', ')"
+    }
     Add-InboxItem -StateDir $stateDir -Job $jobFresh -Task $null -Kind 'summary' -Text $summary -SendOpus -Now $now
+    try {
+      $intWt = Join-Path (Join-Path (Join-Path $root '.conductor') 'wt') '_integration'
+      Remove-WorktreeAndBranch -Repo $root -WtPath $intWt -BranchName '_int'
+    } catch {}
     Set-Prop $jobFresh 'summary_sent_at' ($now.ToString('o'))
     Write-JsonAtomic -Path $jobPath -Object $jobFresh
   }
@@ -2503,6 +2578,7 @@ function Invoke-AdvanceSelfTest {
     $sa = Read-TaskState -Path (Join-Path $pState 'code-a.json')
     $sb = Read-TaskState -Path (Join-Path $pState 'code-b.json')
     Assert-True ($sa.state -eq 'merged' -and $sa.merged_sha -eq 'a222222') 'code-a should be merged'
+    Assert-True (Test-Path -LiteralPath (Join-Path $pState 'code-a/result.md') -PathType Leaf) 'result.md should be saved after merged task cleanup'
     Assert-True ($sb.state -eq 'spawned' -and $sb.pane -eq 'code-b') "code-b should spawn after code-a merged, got $($sb.state)"
     $mergedAttemptA = @($sa.attempts | Where-Object { $_.result -eq 'merged' }) | Select-Object -First 1
     Assert-True ($null -ne $mergedAttemptA -and (Test-HasProp $mergedAttemptA 'model') -and -not [string]::IsNullOrWhiteSpace([string]$mergedAttemptA.model)) 'merged attempt entry in state must have model'
@@ -2643,12 +2719,19 @@ function Invoke-AdvanceSelfTest {
     $sr.state = 'merged'; Write-TaskState -Path (Join-Path $pState 'code-r.json') -State $sr
 
     # Case 10: idle -> exit 3 and exactly one summary send (plus claude-status <= 10% gating).
+    $intWtTest = Join-Path $pipeRepo '.conductor/wt/_integration'
+    $intWr = Invoke-Native -Exe 'git' -Args @('worktree', 'add', '-q', '-b', '_int', $intWtTest, 'HEAD') -Cwd $pipeRepo
+    Assert-True ($intWr.code -eq 0) "failed to create _integration worktree for test: $($intWr.err)"
     $mock.live.Clear(); $mock.sends.Clear()
     $rc1 = Invoke-AdvanceAll -RepoPath $pipeRepo
     $rc2 = Invoke-AdvanceAll -RepoPath $pipeRepo
     Assert-True ($rc1 -is [int] -and $rc1 -eq 3 -and $rc2 -eq 3) "idle passes must return 3, got $rc1 / $rc2"
     $sumSends = @($mock.sends | Where-Object { $_.target -eq 't1' -and $_.text -match 'merged' })
     Assert-True ($sumSends.Count -eq 1) "idle must send summary exactly once, got $($sumSends.Count)"
+    Assert-True ($sumSends[0].text -match 'models:') "idle summary must contain models:, got: $($sumSends[0].text)"
+    Assert-True (-not (Test-Path -LiteralPath $intWtTest)) '_integration dir must be removed after idle summary'
+    $intBrCheck = Invoke-Native -Exe 'git' -Args @('rev-parse', '--verify', '_int') -Cwd $pipeRepo
+    Assert-True ($intBrCheck.code -ne 0) '_int branch must be deleted after idle summary'
     $jDone = Read-Json -Path (Join-Path $pState 'job.json')
     Assert-True (-not [string]::IsNullOrWhiteSpace([string]$jDone.summary_sent_at)) 'summary_sent_at must be saved in job.json'
     $sumLine = @(Get-Content -LiteralPath (Join-Path $pState 'inbox.jsonl') | Where-Object { $_ -match '"summary"' })[-1] | ConvertFrom-Json
@@ -3085,8 +3168,25 @@ function Invoke-AdvanceSelfTest {
     Write-JsonAtomic -Path (Join-Path $pState 'job.json') -Object $jCap
     $mock.sends.Clear()
     $rcCap = Invoke-AdvanceAll -RepoPath $pipeRepo
-    $sumFail = @($mock.sends | Where-Object { $_.target -eq 't1' -and $_.text -match '; failed: code-cap$' })
+    $sumFail = @($mock.sends | Where-Object { $_.target -eq 't1' -and $_.text -match '; failed: code-cap(;|$)' })
     Assert-True ($rcCap -eq 3 -and $sumFail.Count -eq 1) "idle summary must name failed task, got: $($mock.sends | ConvertTo-Json -Compress)"
+
+    # 12n. Get-UnreadInboxCount skips answered questions; Add-TaskAttempt caps outcomes.jsonl at 1,000 lines.
+    $inqState = Join-Path $tmp 'inbox-q-state'
+    New-Item -ItemType Directory -Force -Path (Join-Path $inqState 'code-ans'), (Join-Path $inqState 'code-unans') | Out-Null
+    $qBase = [DateTime]::UtcNow.AddMinutes(-5)
+    $qAnsLine = (ConvertTo-Json -InputObject ([pscustomobject]@{ at = $qBase.ToString('o'); task = 'code-ans'; kind = 'question'; text = 'q1'; sent = $true }) -Compress)
+    $qUnansLine = (ConvertTo-Json -InputObject ([pscustomobject]@{ at = $qBase.ToString('o'); task = 'code-unans'; kind = 'question'; text = 'q2'; sent = $true }) -Compress)
+    [IO.File]::WriteAllText((Join-Path $inqState 'inbox.jsonl'), "$qAnsLine`n$qUnansLine`n", (New-Object Text.UTF8Encoding $false))
+    Write-JsonAtomic -Path (Join-Path $inqState 'code-ans/answer.json') -Object @{ answer = 'yes'; at = $qBase.AddSeconds(10).ToString('o') }
+    Assert-True ((Get-UnreadInboxCount -StateDir $inqState) -eq 1) 'Get-UnreadInboxCount must skip answered question and count unanswered question'
+
+    $seedLines = (1..1004 | ForEach-Object { "{`"idx`":$_}" }) -join "`n"
+    [IO.File]::WriteAllText($script:OutcomesPath, "$seedLines`n", (New-Object Text.UTF8Encoding $false))
+    $sCapOut = New-TaskState -Name 'code-outcap' -Role 'coder' -Size 'small'
+    Add-TaskAttempt -State $sCapOut -RepoName 'repo' -Tier 'zen-deepseek' -Result 'merged' -Class $null -Now ([DateTime]::UtcNow)
+    $trimmedLines = @([IO.File]::ReadAllLines($script:OutcomesPath))
+    Assert-True ($trimmedLines.Count -eq 1000) "outcomes.jsonl must be trimmed to 1000 lines, got $($trimmedLines.Count)"
 
     'selftest ok'
   } finally {
