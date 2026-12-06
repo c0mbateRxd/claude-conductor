@@ -5,6 +5,7 @@
 - Never delete `node_modules`, `.venv` or `venv`: they are shared with the main project.
 - Never start agents, subagents or swarms. Never git commit or push. Never use paid services or paid models. Never use the conductor skill.
 - For any code, apply the ponytail skill at full level. If your task changes anything people see (HTML, CSS, JSX/TSX, Vue, Svelte, app screens, or SVG/images shown in a page or README), also apply the unslop skill.
+- **Writing:** for any text people will read (README, docs, release notes, UI copy, error messages, names of projects, features or commands), apply the humanizer skill. For a README, also apply crafting-effective-readmes; answer its questions from your task file and the code, and use ask.ps1 only if something essential is missing. Names: short plain words that say what the thing does.
 - Unsure of a library API? Use context7 (`resolve-library-id`, then `query-docs`) instead of guessing; use it only when unsure.
 - If the task has a `# Check` command, run it. Never claim it passed without running it.
 - **Questions:** if blocked by an ambiguity, run `powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME/.claude/skills/conductor/scripts/ask.ps1" -Name <your name> -Question "..." -Default "..."` (on Linux, `pwsh -NoProfile -File`), then end your turn and stay open. The answer or default instruction arrives as your next message.

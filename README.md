@@ -93,7 +93,7 @@ Missing tools come from each tool's official installer:
 
 Then setup:
 
-- installs the **ponytail**, **unslop** and **elephant-goldfish** skills into Claude Code, imports them into agy, and adds ponytail and unslop to OpenCode;
+- installs the **ponytail**, **unslop**, **elephant-goldfish**, **humanizer** and **crafting-effective-readmes** skills into Claude Code and agy, and adds all but elephant-goldfish to OpenCode. Workers use humanizer for any text people read and crafting-effective-readmes for READMEs automatically;
 - adds the free **Context7** docs server to agy and OpenCode, and hands it to Claude workers per launch (never to your own Opus session);
 - asks for your **OpenRouter** key (optional, `Enter` to skip) for the daily limit check;
 - asks whether code may go to **OpenCode Zen** (see [Models and privacy](#models-and-privacy));

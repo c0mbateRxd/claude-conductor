@@ -103,12 +103,20 @@ else {
   if ($missing | Where-Object { $_ -in 'claude', 'herdr-app', 'hc' }) { Say "`nClaude Code and the Herdr app are required. Fix the errors above, open a NEW cmd window and run setup again." Red; exit 1 }
 }
 
-Say "`n== 2/7 Claude Code plugins (ponytail, unslop, elephant-goldfish)" Cyan
+Say "`n== 2/7 Claude Code plugins (ponytail, unslop, elephant-goldfish, humanizer, crafting-effective-readmes)" Cyan
 $plugins = @(
   @{ repo = 'DietrichGebert/ponytail'; id = 'ponytail@ponytail' },
   @{ repo = 'heydamir/unslop'; id = 'unslop@heydamir' },
-  @{ repo = 'google/elephant-goldfish-model'; id = 'egm@egm' }
+  @{ repo = 'google/elephant-goldfish-model'; id = 'egm@egm' },
+  @{ repo = 'blader/humanizer'; id = 'humanizer@humanizer' },
+  @{ repo = 'softaworks/agent-toolkit'; id = 'crafting-effective-readmes@agent-toolkit' }
 )
+# Newest cached copy of a Claude plugin's skill folder ($Sub = path inside the version folder; '' = the version folder).
+function Get-PluginSkillDir($Cache, $Sub) {
+  Get-ChildItem (Join-Path $HOME ".claude/plugins/cache/$Cache") -Directory -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending | ForEach-Object { if ($Sub) { Join-Path $_.FullName $Sub } else { $_.FullName } } |
+    Where-Object { Test-Path (Join-Path $_ 'SKILL.md') } | Select-Object -First 1
+}
 $installed = (claude plugin list 2>&1 | Out-String)
 foreach ($p in $plugins) {
   if ($installed -match [regex]::Escape($p.id)) { Say "  ok       $($p.id) (already installed)" Green; continue }
@@ -122,6 +130,17 @@ if (Has 'agy') {
   $out = agy plugin import claude 2>&1 | Out-String
   $lines = @($out -split "`n" | Where-Object { $_ -match '\[(ok|skip)\]' })
   if ($lines) { $lines | ForEach-Object { Say "  $($_.Trim())" Green } } else { Say "  not yet: log in to agy (run: agy), then run setup again" Yellow }
+  # crafting-effective-readmes ships without a plugin.json, so agy's import skips it: wrap it in a minimal one.
+  $cer = Get-PluginSkillDir 'agent-toolkit/crafting-effective-readmes' 'skills/crafting-effective-readmes'
+  if ($lines -and $cer -and -not ((agy plugin list 2>&1 | Out-String) -match 'crafting-effective-readmes')) {
+    $wrap = Join-Path ([IO.Path]::GetTempPath()) 'conductor-cer/crafting-effective-readmes'
+    Remove-Item (Split-Path $wrap) -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force (Join-Path $wrap 'skills') | Out-Null
+    Copy-Item $cer (Join-Path $wrap 'skills') -Recurse -Force
+    Write-Text (Join-Path $wrap 'plugin.json') '{ "name": "crafting-effective-readmes", "description": "Use when writing or improving README files.", "license": "MIT" }'
+    agy plugin install $wrap 2>&1 | Out-Null
+    Say "  added    crafting-effective-readmes" Green
+  }
   if ((agy mcp list 2>&1 | Out-String) -match 'context7') { Say "  ok       context7 (already)" Green }
   else { agy mcp add context7 $Context7 2>&1 | Out-Null; Say "  added    context7" Green }
   if (-not $Playwright) { Say "  skipped  playwright browser tools (optional: needs Node.js 20+ and Edge or Chrome)" Yellow }
@@ -129,7 +148,7 @@ if (Has 'agy') {
   else { agy mcp add playwright npx -- @Playwright 2>&1 | Out-Null; Say "  added    playwright ($($Browser[0]), headless)" Green }
 } else { Say "  skipped (agy not installed)" Yellow }
 
-Say "`n== 4/7 OpenCode: ponytail plugin + unslop skill + Context7 docs" Cyan
+Say "`n== 4/7 OpenCode: ponytail plugin + unslop, humanizer, README skills + Context7 docs" Cyan
 if (Has 'opencode') {
   $cfg = Join-Path $HOME '.config/opencode/opencode.json'
   if ((Test-Path $cfg) -and ((Read-Text $cfg) -match 'dietrichgebert/ponytail')) { Say "  ok       ponytail (already in opencode.json)" Green }
@@ -142,15 +161,20 @@ if (Has 'opencode') {
     $j = Read-Text $cfg | ConvertFrom-Json
     foreach ($m in @($j.mcp, $j.mcp.servers)) { if ($m -and $m.playwright) { $m.PSObject.Properties.Remove('playwright'); Write-Text $cfg ($j | ConvertTo-Json -Depth 20); Say "  removed  playwright (browser tasks go to agy)" Green } }
   }
-  # OpenCode reads ~/.config/opencode/skills; take unslop from Claude's plugin cache.
-  $src = Get-ChildItem (Join-Path $HOME '.claude/plugins/cache/heydamir/unslop') -Directory -ErrorAction SilentlyContinue |
-    Sort-Object LastWriteTime -Descending | ForEach-Object { Join-Path $_.FullName 'skills/unslop' } | Where-Object { Test-Path $_ } | Select-Object -First 1
-  if ($src) {
-    $dst = Join-Path $HOME '.config/opencode/skills'
-    New-Item -ItemType Directory -Force $dst | Out-Null
-    Copy-Item $src $dst -Recurse -Force
-    Say "  ok       unslop skill -> $(Join-Path $dst 'unslop')" Green
-  } else { Say "  skipped  unslop (not found in Claude's plugin cache)" Yellow }
+  # OpenCode reads ~/.config/opencode/skills; copy skills from Claude's plugin cache.
+  $dst = Join-Path $HOME '.config/opencode/skills'
+  foreach ($k in @(
+      @{ name = 'unslop'; cache = 'heydamir/unslop'; sub = 'skills/unslop' },
+      @{ name = 'crafting-effective-readmes'; cache = 'agent-toolkit/crafting-effective-readmes'; sub = 'skills/crafting-effective-readmes' },
+      @{ name = 'humanizer'; cache = 'humanizer/humanizer'; sub = '' })) {
+    $src = Get-PluginSkillDir $k.cache $k.sub
+    if (-not $src) { Say "  skipped  $($k.name) (not found in Claude's plugin cache)" Yellow; continue }
+    $to = Join-Path $dst $k.name
+    New-Item -ItemType Directory -Force $to | Out-Null
+    # humanizer's skill is its repo root: copy only SKILL.md so its AGENTS.md and repo files stay out.
+    if ($k.sub) { Copy-Item (Join-Path $src '*') $to -Recurse -Force } else { Copy-Item (Join-Path $src 'SKILL.md') $to -Force }
+    Say "  ok       $($k.name) skill -> $to" Green
+  }
   # Consent to send project code to OpenCode Zen's two free models (roster.ps1 refuses them without it).
   $cf = Join-Path $HOME '.config/conductor/consent.json'
   $cz = $null
