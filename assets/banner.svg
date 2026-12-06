@@ -6,7 +6,7 @@
   <g font-family="Segoe UI, Inter, -apple-system, Helvetica, Arial, sans-serif">
     <text x="64" y="136" font-size="72" font-weight="700" letter-spacing="-2" fill="#e6edf3">conductor</text>
     <text x="64" y="184" font-size="20" font-weight="400" fill="#e6edf3" fill-opacity="0.82">Opus plans. Free AI workers build. Every worker in its own pane.</text>
-    <text x="64" y="224" font-size="14" font-weight="400" fill="#8b949e">Claude Code skill for the Herdr app &#183; Windows &#183; free models only</text>
+    <text x="64" y="224" font-size="14" font-weight="400" fill="#8b949e">Claude Code skill for the Herdr app &#183; Windows &#183; Linux (experimental) &#183; free models only</text>
   </g>
 
   <!-- Right orchestration motif: 1 orchestrator -> 8 worker panes (4x2) -->

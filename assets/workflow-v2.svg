@@ -1,0 +1,192 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 848" width="1280" height="848" role="img" aria-labelledby="title desc">
+  <title id="title">How conductor v2 works</title>
+  <desc id="desc">Block workflow diagram of conductor v2: you describe the job, Opus plans and writes task files, advance.ps1 -Plan starts the sh-pipeline clock pane ticking every 20 seconds, workers in Herdr panes (agy and OpenCode Zen free) edit isolated git worktrees, write STATUS done and close themselves, check.ps1 runs the task check in sh-chk-*, reviewer pane rev-* checks standard, large and security tasks, and merge.ps1 squashes and tests in _integration before fast-forwarding your branch. Failing checks or reviews rework (-r2) on a stronger rung before messaging Opus after 2 failures. Opus is only messaged for ask.ps1 questions, failures, and one final summary.</desc>
+
+  <defs>
+    <marker id="arrow-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#8b949e"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#3b82f6"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#22c55e"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#f59e0b"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas background for GitHub light and dark modes -->
+  <rect x="0" y="0" width="1280" height="848" rx="16" fill="#0f1720"/>
+
+  <g font-family="Segoe UI, Inter, -apple-system, Helvetica, Arial, sans-serif">
+    <!-- Header -->
+    <text x="32" y="42" font-size="22" font-weight="600" fill="#e6edf3">How conductor v2 works</text>
+    <text x="32" y="64" font-size="14" fill="#8b949e">Opus plans once. The sh-pipeline clock runs workers, checks, reviews, and merges unattended.</text>
+
+    <!-- ROW 1: Main flow left to right -->
+    <!-- You -->
+    <g>
+      <rect x="32" y="108" width="140" height="76" rx="10" fill="#161b22" stroke="#8b949e" stroke-width="1.5"/>
+      <text x="102" y="140" text-anchor="middle" font-size="16" font-weight="600" fill="#e6edf3">You</text>
+      <text x="102" y="162" text-anchor="middle" font-size="13" fill="#8b949e">describe the job</text>
+    </g>
+
+    <!-- Arrow: You -> Opus -->
+    <path d="M 172 146 L 212 146" fill="none" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arrow-gray)"/>
+
+    <!-- Opus -->
+    <g>
+      <rect x="216" y="100" width="252" height="92" rx="10" fill="#161b22" stroke="#3b82f6" stroke-width="1.5"/>
+      <text x="342" y="130" text-anchor="middle" font-size="16" font-weight="600" fill="#e6edf3">Opus - orchestrator</text>
+      <text x="342" y="152" text-anchor="middle" font-size="13" fill="#8b949e">plans &amp; writes task files</text>
+      <text x="342" y="172" text-anchor="middle" font-size="13" fill="#60a5fa">.conductor/tasks/*.md</text>
+    </g>
+
+    <!-- Arrow: Opus -> advance.ps1 -Plan -->
+    <path d="M 468 146 L 512 146" fill="none" stroke="#3b82f6" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
+
+    <!-- advance.ps1 -Plan / sh-pipeline -->
+    <g>
+      <rect x="516" y="100" width="300" height="92" rx="10" fill="#161b22" stroke="#8b949e" stroke-width="1.5"/>
+      <text x="666" y="130" text-anchor="middle" font-size="16" font-weight="600" fill="#e6edf3">advance.ps1 -Plan</text>
+      <text x="666" y="152" text-anchor="middle" font-size="13" fill="#8b949e">starts clock pane (sh-pipeline)</text>
+      <text x="666" y="172" text-anchor="middle" font-size="13" fill="#8b949e">ticks every 20s, drives pipeline</text>
+    </g>
+
+    <!-- Arrow: advance.ps1 -Plan -> Workers -->
+    <path d="M 816 146 L 868 146" fill="none" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arrow-gray)"/>
+
+    <!-- Workers in Herdr panes -->
+    <g>
+      <rect x="872" y="88" width="376" height="140" rx="12" fill="#161b22" stroke="#22c55e" stroke-width="1.5"/>
+      <text x="1060" y="114" text-anchor="middle" font-size="16" font-weight="600" fill="#e6edf3">Workers in Herdr panes</text>
+      <text x="1060" y="133" text-anchor="middle" font-size="13" fill="#8b949e">agy, OpenCode Zen free</text>
+
+      <rect x="888" y="144" width="344" height="34" rx="8" fill="#131b24" stroke="#22c55e" stroke-width="1.5"/>
+      <circle cx="904" cy="161" r="4" fill="#22c55e"/>
+      <text x="916" y="166" font-size="13" fill="#e6edf3">Own git worktree (.conductor/wt/&lt;task&gt;)</text>
+
+      <rect x="888" y="184" width="344" height="34" rx="8" fill="#131b24" stroke="#22c55e" stroke-width="1.5"/>
+      <circle cx="904" cy="201" r="4" fill="#22c55e"/>
+      <text x="916" y="206" font-size="13" fill="#e6edf3">Write STATUS: done &amp; close self (hc kill)</text>
+    </g>
+
+    <!-- Connector: Workers -> check.ps1 -->
+    <path d="M 1060 228 L 1060 256 L 588 256 L 588 276" fill="none" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arrow-gray)"/>
+    <rect x="752" y="245" width="144" height="22" rx="4" fill="#0f1720"/>
+    <text x="824" y="260" text-anchor="middle" font-size="13" fill="#8b949e">clock sees exit</text>
+
+    <!-- Side note: Opus only messaged for -->
+    <g>
+      <rect x="32" y="272" width="364" height="188" rx="12" fill="#131b24" stroke="#3b82f6" stroke-width="1.5" stroke-dasharray="6 4"/>
+      <text x="52" y="302" font-size="15" font-weight="600" fill="#60a5fa">Opus is only messaged for:</text>
+      <text x="52" y="330" font-size="13" fill="#e6edf3">&#8226; Questions (ask.ps1, 15m default fallback)</text>
+      <text x="52" y="356" font-size="13" fill="#e6edf3">&#8226; Failures (after 2 failed attempts)</text>
+      <text x="52" y="382" font-size="13" fill="#e6edf3">&#8226; Merge block (&gt;30m) &amp; 1 final summary</text>
+      <text x="52" y="422" font-size="13" fill="#8b949e">Workers never send routine done messages.</text>
+    </g>
+
+    <!-- Connector: Opus side note -> Opus -->
+    <path d="M 342 272 L 342 196" fill="none" stroke="#3b82f6" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#arrow-blue)"/>
+
+    <!-- ROW 2: check.ps1 -> rev-* -->
+    <!-- check.ps1 -->
+    <g>
+      <rect x="464" y="280" width="248" height="92" rx="10" fill="#161b22" stroke="#8b949e" stroke-width="1.5"/>
+      <text x="588" y="310" text-anchor="middle" font-size="16" font-weight="600" fill="#e6edf3">check.ps1</text>
+      <text x="588" y="332" text-anchor="middle" font-size="13" fill="#8b949e">runs task check (sh-chk-*)</text>
+      <text x="588" y="352" text-anchor="middle" font-size="13" fill="#8b949e">writes check.json</text>
+    </g>
+
+    <!-- Arrow: check.ps1 -> rev-* -->
+    <path d="M 712 326 L 764 326" fill="none" stroke="#22c55e" stroke-width="1.5" marker-end="url(#arrow-green)"/>
+
+    <!-- reviewer pane (rev-*) -->
+    <g>
+      <rect x="768" y="280" width="292" height="92" rx="10" fill="#161b22" stroke="#22c55e" stroke-width="1.5"/>
+      <text x="914" y="310" text-anchor="middle" font-size="16" font-weight="600" fill="#e6edf3">reviewer pane (rev-*)</text>
+      <text x="914" y="332" text-anchor="middle" font-size="13" fill="#8b949e">for standard, large &amp; security tasks</text>
+      <text x="914" y="352" text-anchor="middle" font-size="13" fill="#8b949e">small tasks skip straight to merge</text>
+    </g>
+
+    <!-- Failure branch: check.ps1 / rev-* fail -> Rework (-r2) -->
+    <path d="M 588 372 L 588 428" fill="none" stroke="#f59e0b" stroke-width="1.5" marker-end="url(#arrow-amber)"/>
+    <path d="M 800 372 L 800 402 L 690 402 L 690 428" fill="none" stroke="#f59e0b" stroke-width="1.5" marker-end="url(#arrow-amber)"/>
+    <rect x="572" y="391" width="152" height="22" rx="4" fill="#0f1720"/>
+    <text x="648" y="406" text-anchor="middle" font-size="13" font-weight="600" fill="#f59e0b">check or review fails</text>
+
+    <!-- Rework (-r2) -->
+    <g>
+      <rect x="464" y="432" width="332" height="88" rx="10" fill="#1b1814" stroke="#f59e0b" stroke-width="1.5"/>
+      <text x="630" y="462" text-anchor="middle" font-size="16" font-weight="600" fill="#e6edf3">Rework (-r2)</text>
+      <text x="630" y="484" text-anchor="middle" font-size="13" fill="#8b949e">respawned on a stronger rung</text>
+      <text x="630" y="504" text-anchor="middle" font-size="13" fill="#8b949e">same worktree + failure output</text>
+    </g>
+
+    <!-- Retry path: Rework (-r2) -> advance.ps1 -Plan (spawns -r2) -->
+    <path d="M 464 448 L 430 448 L 430 218 L 580 218 L 580 196" fill="none" stroke="#f59e0b" stroke-width="1.5" marker-end="url(#arrow-amber)"/>
+    <rect x="460" y="207" width="84" height="22" rx="4" fill="#0f1720"/>
+    <text x="502" y="222" text-anchor="middle" font-size="13" font-weight="600" fill="#f59e0b">retry (-r2)</text>
+
+    <!-- After 2 failures -> Opus messaged -->
+    <path d="M 464 496 L 342 496 L 342 464" fill="none" stroke="#3b82f6" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#arrow-blue)"/>
+    <rect x="352" y="485" width="104" height="22" rx="4" fill="#0f1720"/>
+    <text x="404" y="500" text-anchor="middle" font-size="13" font-weight="600" fill="#60a5fa">after 2 fails</text>
+
+    <!-- ROW 3: Passing path -> merge.ps1 -> Your branch -->
+    <path d="M 914 372 L 914 568" fill="none" stroke="#22c55e" stroke-width="1.5" marker-end="url(#arrow-green)"/>
+    <rect x="882" y="465" width="64" height="22" rx="4" fill="#0f1720"/>
+    <text x="914" y="480" text-anchor="middle" font-size="13" font-weight="600" fill="#22c55e">passes</text>
+
+    <!-- merge.ps1 -->
+    <g>
+      <rect x="632" y="572" width="316" height="92" rx="10" fill="#161b22" stroke="#8b949e" stroke-width="1.5"/>
+      <text x="790" y="602" text-anchor="middle" font-size="16" font-weight="600" fill="#e6edf3">merge.ps1</text>
+      <text x="790" y="624" text-anchor="middle" font-size="13" fill="#8b949e">squashes &amp; tests in _integration</text>
+      <text x="790" y="644" text-anchor="middle" font-size="13" fill="#8b949e">then fast-forwards your branch</text>
+    </g>
+
+    <!-- Arrow: merge.ps1 -> Your branch -->
+    <path d="M 948 618 L 1000 618" fill="none" stroke="#22c55e" stroke-width="1.5" marker-end="url(#arrow-green)"/>
+
+    <!-- Your branch -->
+    <g>
+      <rect x="1004" y="572" width="244" height="92" rx="10" fill="#13221a" stroke="#22c55e" stroke-width="2"/>
+      <text x="1126" y="610" text-anchor="middle" font-size="16" font-weight="600" fill="#e6edf3">Your branch</text>
+      <text x="1126" y="634" text-anchor="middle" font-size="13" fill="#86efac">verified commits landed</text>
+    </g>
+
+    <!-- BOTTOM: Legend -->
+    <g>
+      <rect x="32" y="704" width="1216" height="116" rx="12" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+      <text x="52" y="740" font-size="15" font-weight="600" fill="#e6edf3">Legend</text>
+      <text x="52" y="762" font-size="13" fill="#8b949e">Color = role</text>
+
+      <!-- Row 1 chips -->
+      <rect x="184" y="720" width="304" height="36" rx="8" fill="#131b24" stroke="#22c55e" stroke-width="1.5"/>
+      <circle cx="202" cy="738" r="4" fill="#22c55e"/>
+      <text x="216" y="743" font-size="13" fill="#e6edf3">free workers (agy, OpenCode Zen free)</text>
+
+      <rect x="504" y="720" width="388" height="36" rx="8" fill="#131b24" stroke="#3b82f6" stroke-width="1.5"/>
+      <circle cx="522" cy="738" r="4" fill="#3b82f6"/>
+      <text x="536" y="743" font-size="13" fill="#e6edf3">Opus (plan, ask.ps1, 2x fail, summary)</text>
+
+      <rect x="908" y="720" width="324" height="36" rx="8" fill="#131b24" stroke="#8b949e" stroke-width="1.5"/>
+      <circle cx="926" cy="738" r="4" fill="#8b949e"/>
+      <text x="940" y="743" font-size="13" fill="#e6edf3">clock &amp; scripts (sh-pipeline, git)</text>
+
+      <!-- Row 2 chips & arrows -->
+      <rect x="184" y="768" width="348" height="36" rx="8" fill="#1b1814" stroke="#f59e0b" stroke-width="1.5"/>
+      <circle cx="202" cy="786" r="4" fill="#f59e0b"/>
+      <text x="216" y="791" font-size="13" fill="#e6edf3">failure &amp; rework (-r2 on stronger rung)</text>
+
+      <line x1="564" y1="786" x2="600" y2="786" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arrow-gray)"/>
+      <text x="612" y="791" font-size="13" fill="#e6edf3">solid arrow = pipeline flow</text>
+
+      <line x1="844" y1="786" x2="880" y2="786" stroke="#3b82f6" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow-blue)"/>
+      <text x="892" y="791" font-size="13" fill="#e6edf3">dashed arrow = Opus message</text>
+    </g>
+  </g>
+</svg>
