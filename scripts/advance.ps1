@@ -564,12 +564,20 @@ function Add-InboxItem {
   $inboxPath = Join-Path $StateDir 'inbox.jsonl'
   $lockPath = Join-Path $StateDir 'inbox.lock'
   $utf8 = New-Object Text.UTF8Encoding $false
+  $sent = $false  # send first so the inbox line records whether Opus was actually told
+  if ($SendOpus -and $Job) {
+    $opus = [string](Get-Prop $Job 'opus' '')
+    if (-not [string]::IsNullOrWhiteSpace($opus) -and (Test-OpusCanReceive)) {
+      $msg = if ($Task) { "${Task}: $Text" } else { $Text }
+      try { $r = Invoke-Hc -ArgList @('send', $opus, $msg); $sent = ($r -and $r.code -eq 0) } catch {}
+    }
+  }
   $entry = [pscustomobject]@{
     at   = $Now.ToUniversalTime().ToString('o')
     task = $Task
     kind = $Kind
     text = $Text
-    sent = $false
+    sent = $sent
   }
   $line = (ConvertTo-Json -InputObject $entry -Compress -Depth 5) + "`n"
   $lk = Open-TaskLock -LockPath $lockPath -Retries 10
@@ -577,13 +585,6 @@ function Add-InboxItem {
     [IO.File]::AppendAllText($inboxPath, $line, $utf8)
   } finally {
     if ($lk) { $lk.Dispose() }
-  }
-  if ($SendOpus -and $Job) {
-    $opus = [string](Get-Prop $Job 'opus' '')
-    if (-not [string]::IsNullOrWhiteSpace($opus) -and (Test-OpusCanReceive)) {
-      $msg = if ($Task) { "${Task}: $Text" } else { $Text }
-      try { $null = Invoke-Hc -ArgList @('send', $opus, $msg) } catch {}
-    }
   }
 }
 
@@ -2412,6 +2413,8 @@ function Invoke-AdvanceSelfTest {
     Assert-True ($sumSends.Count -eq 1) "idle must send summary exactly once, got $($sumSends.Count)"
     $jDone = Read-Json -Path (Join-Path $pState 'job.json')
     Assert-True (-not [string]::IsNullOrWhiteSpace([string]$jDone.summary_sent_at)) 'summary_sent_at must be saved in job.json'
+    $sumLine = @(Get-Content -LiteralPath (Join-Path $pState 'inbox.jsonl') | Where-Object { $_ -match '"summary"' })[-1] | ConvertFrom-Json
+    Assert-True ($sumLine.sent -eq $true) 'inbox summary line must record sent=true after a successful send'
 
     # claude-status.json with <= 10% left suppresses hc send while still appending to inbox.jsonl.
     Set-Prop $jDone 'summary_sent_at' $null
