@@ -806,13 +806,14 @@ function New-ReworkTaskFile {
   $r2Path = Join-Path (Join-Path $condDir 'tasks') "$($State.name)-r2.md"
   $baseContent = if (Test-Path -LiteralPath $origPath -PathType Leaf) { [IO.File]::ReadAllText($origPath) } else { "# Meta role=$($State.role) size=$($State.size)`n" }
 
-  $notePath = Join-Path (Join-Path $condDir "state/$($State.name)") 'failure.txt'
+  $taskStateDir = Join-Path $condDir "state/$($State.name)"
+  $notePath = Join-Path $taskStateDir 'failure.txt'
+  $chkLog = Join-Path $taskStateDir 'check.log'
   $detail = $null
   if (Test-Path -LiteralPath $notePath -PathType Leaf) {
     $detail = [IO.File]::ReadAllText($notePath)
   } else {
     $lastClass = if (@($State.attempts).Count -gt 0) { [string]@($State.attempts)[-1].class } else { 'failed' }
-    $chkLog = Join-Path (Join-Path $condDir "state/$($State.name)") 'check.log'
     $revFile = Join-Path (Join-Path (Join-Path $condDir 'wt') $State.name) ".conductor/results/rev-$($State.name).md"
     $resFile = Get-WorkerResultsPath -Root $Root -State $State -PaneName $State.name
     if ($lastClass -eq 'check_failed' -and (Test-Path -LiteralPath $chkLog -PathType Leaf)) {
@@ -825,7 +826,18 @@ function New-ReworkTaskFile {
       $detail = "Failure class: $lastClass"
     }
   }
-  $content = $baseContent.TrimEnd() + "`n`n# Previous Failure (Attempt 1)`n" + $detail.Trim() + "`n"
+  $lines = @($detail.Trim() -split "\r?\n")
+  if ($lines.Count -gt 1) {
+    $rest = (@($lines[1..($lines.Count - 1)] | Select-Object -Last 40)) -join "`n"
+    if ($rest.Length -gt 2048) { $rest = $rest.Substring($rest.Length - 2048) }
+    $detail = "$($lines[0])`n$rest"
+  } else {
+    $detail = $detail.Trim()
+  }
+  if (Test-Path -LiteralPath $chkLog -PathType Leaf) {
+    $detail += "`n(full log: .conductor/state/$($State.name)/check.log)"
+  }
+  $content = $baseContent.TrimEnd() + "`n`n# Previous Failure (Attempt 1)`n" + $detail + "`n"
   [IO.File]::WriteAllText($r2Path, $content, (New-Object Text.UTF8Encoding $false))
 }
 
@@ -1791,7 +1803,30 @@ function Step-ReworkState {
     Set-Prop $State 'address' $null
     Set-Prop $State 'intent' $null
     Write-TaskState -Path $TaskPath -State $State
-    Add-InboxItem -StateDir $stateDir -Job $Job -Task $State.name -Kind 'failed' -Text "Task $($State.name) failed after attempt 2 ($lastClass)." -SendOpus -Now $Now
+    $taskStateDir = Join-Path $stateDir $State.name
+    $chkLog = Join-Path $taskStateDir 'check.log'
+    $notePath = Join-Path $taskStateDir 'failure.txt'
+    $revFile = Join-Path (Join-Path (Join-Path (Join-Path $Root '.conductor') 'wt') $State.name) ".conductor/results/rev-$($State.name).md"
+    $reason = $null
+    if (Test-Path -LiteralPath $chkLog -PathType Leaf) {
+      $chkLines = @(([IO.File]::ReadAllText($chkLog)) -split "\r?\n")
+      if ($chkLines.Count -gt 0 -and $chkLines[0] -like 'gate: FAIL*') {
+        $hit = $chkLines | Select-Object -Skip 1 | Where-Object { $_.Trim() } | Select-Object -First 1
+        if ($hit) { $reason = $hit.Trim() }
+      }
+    }
+    if (-not $reason) {
+      $src = @($notePath, $chkLog, $revFile) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+      if ($src) {
+        $nonEmpty = @(([IO.File]::ReadAllText($src)) -split "\r?\n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        if ($nonEmpty.Count -gt 0) {
+          $reason = (@($nonEmpty | Select-Object -Last 3)) -join ' | '
+        }
+      }
+    }
+    if ($reason -and $reason.Length -gt 300) { $reason = $reason.Substring(0, 300) }
+    $msg = if ($reason) { "Task $($State.name) failed after attempt 2 ($lastClass): $reason" } else { "Task $($State.name) failed after attempt 2 ($lastClass)." }
+    Add-InboxItem -StateDir $stateDir -Job $Job -Task $State.name -Kind 'failed' -Text $msg -SendOpus -Now $Now
     return
   }
 
@@ -2011,6 +2046,8 @@ function Invoke-AdvanceAll {
   if ([string]::IsNullOrWhiteSpace([string]$sentAt)) {
     $unread = Get-UnreadInboxCount -StateDir $stateDir
     $summary = "$($status.merged) merged, $($status.failed) failed, $($status.blocked) blocked, $unread inbox"
+    $failedNames = @($snapshot.Keys | Where-Object { $snapshot[$_].state -eq 'failed' } | Sort-Object)
+    if ($failedNames.Count -gt 0) { $summary += "; failed: $($failedNames -join ', ')" }
     Add-InboxItem -StateDir $stateDir -Job $jobFresh -Task $null -Kind 'summary' -Text $summary -SendOpus -Now $now
     Set-Prop $jobFresh 'summary_sent_at' ($now.ToString('o'))
     Write-JsonAtomic -Path $jobPath -Object $jobFresh
@@ -2527,7 +2564,7 @@ function Invoke-AdvanceSelfTest {
     $null = Invoke-AdvanceAll -RepoPath $pipeRepo
     $sf = Read-TaskState -Path (Join-Path $pState 'code-f.json')
     Assert-True ($sf.state -eq 'failed') "rework at attempt 2 should fail, got $($sf.state)"
-    Assert-True (@($mock.sends | Where-Object { $_.target -eq 't1' -and $_.text -match 'code-f' }).Count -eq 1) 'failed task should notify Opus when claude-status missing'
+    Assert-True (@($mock.sends | Where-Object { $_.target -eq 't1' -and $_.text -match 'code-f failed after attempt 2' }).Count -eq 1) 'failed task should notify Opus when claude-status missing'
     $sf.state = 'dropped'; Write-TaskState -Path (Join-Path $pState 'code-f.json') -State $sf
 
     # Case 8: deadline passed with -Gap compensation, then rate-limit reroute, then worker_died.
@@ -3017,6 +3054,39 @@ function Invoke-AdvanceSelfTest {
     $sm2b = Read-TaskState -Path (Join-Path $pState 'code-m2.json')
     Assert-True ($sk2b.state -eq 'checking' -and $sk2b.pane_tries -eq 1) "check respawn after rollback should set pane_tries=1, got $($sk2b.state)/$($sk2b.pane_tries)"
     Assert-True ($sm2b.state -eq 'merging' -and $sm2b.pane_tries -eq 1) "merge respawn after rollback should set pane_tries=1, got $($sm2b.state)/$($sm2b.pane_tries)"
+    $sk2b.state = 'dropped'; Write-TaskState -Path (Join-Path $pState 'code-k2.json') -State $sk2b
+    $sm2b.state = 'dropped'; Write-TaskState -Path (Join-Path $pState 'code-m2.json') -State $sm2b
+
+    # 12m. Rework -r2 capping, attempt-2 failure reason (gate: FAIL), and failed-task idle summary.
+    $sfCap = New-TaskState -Name 'code-cap' -Role 'coder' -Size 'small' -State 'rework' -Files @('cap.ps1')
+    $sfCap.attempts = @([pscustomobject]@{ tier = 'zen-deepseek'; result = 'failed'; class = 'check_failed'; at = '2026-12-06T00:00:00Z' })
+    [IO.File]::WriteAllText((Join-Path $pTasks 'code-cap.md'), "# Meta role=coder size=small`n")
+    New-Item -ItemType Directory -Force -Path (Join-Path $pState 'code-cap') | Out-Null
+    [IO.File]::WriteAllText((Join-Path $pState 'code-cap/check.log'), ((1..120 | ForEach-Object { "line-$_" }) -join "`n") + "`n")
+    New-ReworkTaskFile -Root $pipeRepo -State $sfCap
+    $capText = ([IO.File]::ReadAllText((Join-Path $pTasks 'code-cap-r2.md'))).TrimEnd()
+    Assert-True ($capText -match 'Failure class: check_failed' -and $capText -match 'line-120' -and $capText -match 'line-81' -and $capText -notmatch '(?m)^line-80$') '-r2 file must keep header and last 40 lines'
+    Assert-True ($capText.EndsWith('(full log: .conductor/state/code-cap/check.log)')) '-r2 file must end with full-log line'
+
+    $sfCap.attempt = 2
+    Write-TaskState -Path (Join-Path $pState 'code-cap.json') -State $sfCap
+    [IO.File]::WriteAllText((Join-Path $pState 'code-cap/check.log'), "gate: FAIL`ntest-gate: hit on cap.ps1:3`n")
+    Remove-Item -LiteralPath (Join-Path $cfgDir 'claude-status.json') -Force -ErrorAction SilentlyContinue
+    $jCap = Read-Json -Path (Join-Path $pState 'job.json')
+    Set-Prop $jCap 'opus' 't1'
+    Set-Prop $jCap 'summary_sent_at' $null
+    Write-JsonAtomic -Path (Join-Path $pState 'job.json') -Object $jCap
+    $mock.sends.Clear(); $mock.live.Clear()
+    $null = Invoke-AdvanceAll -RepoPath $pipeRepo
+    $failMsg = @($mock.sends | Where-Object { $_.target -eq 't1' -and $_.text -match 'code-cap failed after attempt 2' })
+    Assert-True ($failMsg.Count -eq 1 -and $failMsg[0].text -match 'test-gate: hit on cap\.ps1:3') "attempt-2 gate failure must include hit: $($failMsg | ConvertTo-Json -Compress)"
+    $jCap = Read-Json -Path (Join-Path $pState 'job.json')
+    Set-Prop $jCap 'summary_sent_at' $null
+    Write-JsonAtomic -Path (Join-Path $pState 'job.json') -Object $jCap
+    $mock.sends.Clear()
+    $rcCap = Invoke-AdvanceAll -RepoPath $pipeRepo
+    $sumFail = @($mock.sends | Where-Object { $_.target -eq 't1' -and $_.text -match '; failed: code-cap$' })
+    Assert-True ($rcCap -eq 3 -and $sumFail.Count -eq 1) "idle summary must name failed task, got: $($mock.sends | ConvertTo-Json -Compress)"
 
     'selftest ok'
   } finally {
