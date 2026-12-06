@@ -17,7 +17,7 @@
 
 ## What you get
 
-Conductor is a Claude Code skill built for people on the **$20 Claude plan**—often paired with **Gemini Pro (`agy`)**—who want multi-task builds to finish while they step away or watch from a phone via **Herdr remote**.
+Conductor is a Claude Code skill built for people on the **$20 Claude plan**, often paired with **Gemini Pro (`agy`)**, who want multi-task builds to finish while they step away or watch from a phone via **Herdr remote**.
 
 - **Low Opus usage:** Opus plans the job, answers questions, and handles tasks that fail twice. A clock pane (`sh-pipeline`) runs checks, reviews, and merges automatically with zero Opus turns.
 - **Free workers:** Tasks route across **agy** (Antigravity CLI, Gemini 4 Hydrogen), **OpenCode Zen** free models, and free **OpenRouter** models (for chores). Claude Sonnet is used only on attempt-2 rework for `security=yes` tasks.
@@ -279,4 +279,4 @@ No. `spawn.ps1` refuses Opus and Fable tiers, and setup sets Claude Code setting
 
 ## Contributing, security, and license
 
-See [CONTRIBUTING.md](.github/CONTRIBUTING.md), [CODE_OF_CONDUCT.md](.github/CODE_OF_CONDUCT.md), and [SECURITY.md](.github/SECURITY.md). MIT licensed — see [LICENSE](LICENSE).
+See [CONTRIBUTING.md](.github/CONTRIBUTING.md), [CODE_OF_CONDUCT.md](.github/CODE_OF_CONDUCT.md), and [SECURITY.md](.github/SECURITY.md). MIT licensed: see [LICENSE](LICENSE).
