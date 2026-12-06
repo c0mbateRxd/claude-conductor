@@ -313,7 +313,7 @@ The failure classes are:
 - A tick that finds an intent whose target pane is neither live nor finished redoes it.
 - herdr refuses a duplicate live name, so a double spawn fails harmlessly.
 
-**Summary and clock exit:** "Idle" means no task is in `spawned`, `checking`, `reviewing`, `merging`, `queued` or `waiting`, and no `todo` can spawn. A `todo` whose dependency failed or was dropped counts as blocked.
+**Summary and clock exit:** "Idle" means every task is `merged`, `closed`, `dropped` or `failed`, or is a `todo` blocked by a failed or dropped dependency. Any other state (including `reviewed` and `rework`) is still moving. A `todo` whose dependency failed or was dropped counts as blocked.
 - When a pass finds the job idle, advance sends Opus one summary: merged, failed, blocked, and the inbox count.
 - It exits with code 3, and the clock stops when it sees code 3.
 - `-Plan -Add`, `-Retry` and `-Drop` start the clock again if it is needed.

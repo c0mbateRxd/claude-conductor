@@ -1755,7 +1755,6 @@ function Test-TaskBlocked([string]$Name, [hashtable]$TaskSnapshot, [hashtable]$M
 }
 
 function Get-JobIdleStatus([hashtable]$TaskSnapshot) {
-  $activeStates = @('spawned', 'checking', 'reviewing', 'merging', 'queued', 'waiting', 'rework')
   $memo = @{}
   $blocked = 0
   $merged = 0
@@ -1763,8 +1762,7 @@ function Get-JobIdleStatus([hashtable]$TaskSnapshot) {
   $active = $false
   foreach ($k in $TaskSnapshot.Keys) {
     $st = $TaskSnapshot[$k]
-    if ($st.state -in $activeStates) { $active = $true }
-    elseif ($st.state -in @('merged', 'closed')) { $merged++ }
+    if ($st.state -in @('merged', 'closed')) { $merged++ }
     elseif ($st.state -eq 'failed') { $failed++ }
     elseif ($st.state -eq 'todo') {
       if (Test-TaskBlocked -Name $k -TaskSnapshot $TaskSnapshot -Memo $memo -Visiting @{}) {
@@ -1773,6 +1771,7 @@ function Get-JobIdleStatus([hashtable]$TaskSnapshot) {
         $active = $true
       }
     }
+    elseif ($st.state -ne 'dropped') { $active = $true }  # any other state (reviewed, rework, ...) is still moving
   }
   [pscustomobject]@{
     idle    = (-not $active)
