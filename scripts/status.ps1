@@ -51,7 +51,18 @@ function Read-InboxItems([string]$StateDir) {
   $items = @()
   foreach ($line in ($chunk -split "\r?\n")) {
     if (-not $line.Trim()) { continue }
-    try { $items += ($line | ConvertFrom-Json) } catch { }
+    try { $it = $line | ConvertFrom-Json } catch { continue }
+    if (-not $it) { continue }
+    if ($it.kind -eq 'question' -and $it.task) {
+      $ansPath = Join-Path (Join-Path $StateDir ([string]$it.task)) 'answer.json'
+      if (Test-Path -LiteralPath $ansPath -PathType Leaf) {
+        try { $ans = Read-Json -Path $ansPath } catch { $ans = $null }
+        $ansAt = if ($ans) { ConvertTo-Utc $ans.at } else { $null }
+        $itAt = ConvertTo-Utc $it.at
+        if ($null -ne $ansAt -and $null -ne $itAt -and $ansAt -gt $itAt) { continue }
+      }
+    }
+    $items += $it
   }
   $res.Items = $items
   $res
@@ -92,7 +103,7 @@ function Get-StatusHeader([string]$StateDir) {
   $seg -join ' | '
 }
 
-function Format-TaskLine($t, [string]$Name) {
+function Format-TaskLine($t, [string]$Name, [string]$StateDir = '', [hashtable]$Tasks = $null) {
   $now = (Get-Date).ToUniversalTime()
   $head = $Name
   if ($t.state) { $head += " $($t.state)" }
@@ -100,9 +111,45 @@ function Format-TaskLine($t, [string]$Name) {
   $since = ConvertTo-Utc $t.since
   if ($since) { $head += ' ' + (Format-Age ($now - $since)) }
 
+  $blockedDep = $null
+  if ($t.state -eq 'todo' -and $t.depends_on) {
+    foreach ($depName in @($t.depends_on)) {
+      if (-not $depName) { continue }
+      $depKey = [string]$depName
+      if ($Tasks -and $Tasks.ContainsKey($depKey)) {
+        $dep = $Tasks[$depKey]
+        $depDone = ($dep.state -eq 'merged') -or ($dep.kind -eq 'chore' -and $dep.state -eq 'closed')
+        if (-not $depDone) { $blockedDep = $depKey; break }
+      } else {
+        $blockedDep = $depKey; break
+      }
+    }
+  }
+
+  $gateRule = $null
+  if ($StateDir) {
+    $chkPath = Join-Path (Join-Path $StateDir $Name) 'check.json'
+    if (Test-Path -LiteralPath $chkPath -PathType Leaf) {
+      try { $chk = Read-Json -Path $chkPath } catch { $chk = $null }
+      if ($chk -and $null -ne $chk.exit -and [int]$chk.exit -ne 0 -and $chk.gate -and @($chk.gate).Count -gt 0) {
+        $firstGate = [string](@($chk.gate)[0])
+        $colon = $firstGate.IndexOf(':')
+        $rule = if ($colon -gt 0) { $firstGate.Substring(0, $colon).Trim() } else { $firstGate.Trim() }
+        if ($rule) { $gateRule = $rule }
+      }
+    }
+  }
+
   $reason = ''
   if ($t.queued -and @($t.queued.files).Count -gt 0) {
     $reason = 'edits: ' + (@($t.queued.files) -join ',')
+  } elseif ($blockedDep) {
+    $reason = "blocked:$blockedDep"
+  } elseif ($t.waiting -and $t.waiting.on -eq 'quota') {
+    $until = ConvertTo-Utc $t.waiting.until
+    $reason = if ($until) { 'quota ' + $until.ToLocalTime().ToString('HH:mm') } else { 'quota' }
+  } elseif ($gateRule) {
+    $reason = "gate:$gateRule"
   } elseif ($t.waiting -and $t.waiting.question) {
     $reason = [string]$t.waiting.question
   } elseif ($t.attempts -and @($t.attempts).Count -gt 0) {
@@ -123,15 +170,33 @@ function Format-TaskLine($t, [string]$Name) {
 
 function Get-StatusOutput([string]$StateDir) {
   Get-StatusHeader $StateDir
-  $rows = @()
+  $tasks = @{}
+  $entries = @()
+  $doneCount = 0
   foreach ($f in @(Get-ChildItem -LiteralPath $StateDir -Filter '*.json' -File -ErrorAction SilentlyContinue)) {
     if ($f.Name -eq 'job.json' -or $f.Name -eq 'quota.json') { continue }
     try { $t = Read-Json -Path $f.FullName } catch { $t = $null }
     if (-not $t) { continue }
     $name = if ($t.name) { [string]$t.name } else { $f.BaseName }
-    $idx = $StateOrder.IndexOf([string]$t.state)
+    $tasks[$name] = $t
+    $entries += [pscustomobject]@{ name = $name; task = $t }
+    if ($t.state -eq 'merged' -or $t.state -eq 'closed') { $doneCount++ }
+  }
+  $collapseDone = ($doneCount -gt 3)
+  $rows = @()
+  foreach ($e in $entries) {
+    $st = [string]$e.task.state
+    if ($collapseDone -and ($st -eq 'merged' -or $st -eq 'closed')) { continue }
+    $idx = $StateOrder.IndexOf($st)
     if ($idx -lt 0) { $idx = $StateOrder.Count }
-    $rows += [pscustomobject]@{ idx = $idx; name = $name; line = (Format-TaskLine $t $name) }
+    $rows += [pscustomobject]@{
+      idx  = $idx
+      name = $e.name
+      line = (Format-TaskLine $e.task $e.name -StateDir $StateDir -Tasks $tasks)
+    }
+  }
+  if ($collapseDone) {
+    $rows += [pscustomobject]@{ idx = $StateOrder.IndexOf('merged'); name = ''; line = "done: $doneCount" }
   }
   foreach ($r in @($rows | Sort-Object idx, name)) { $r.line }
 }
@@ -225,6 +290,69 @@ if ($SelfTest) {
     $cAll = Join-Path $tmp 'all-consent.json'
     Write-JsonAtomic -Path $cAll -Object @{ allow_training = $true; 'opencode-zen' = @{ allowed = $false } }
     Assert-True ((Get-PrivacyLevel $cAll) -eq 'all') 'allow_training true should be all'
+
+    # 5. New reasons: blocked:<dep>, quota HH:mm, gate:<rule>.
+    $rState = Join-Path $tmp 'reasons-state'
+    New-Item -ItemType Directory -Force -Path $rState | Out-Null
+    $qUntil = $now.AddMinutes(45)
+    $qExpected = 'quota ' + $qUntil.ToLocalTime().ToString('HH:mm')
+    Write-JsonAtomic -Path (Join-Path $rState 'dep-open.json') -Object @{
+      schema = 1; name = 'dep-open'; state = 'spawned'; tier = 'zen'; since = $now.AddMinutes(-2).ToString('o')
+    }
+    Write-JsonAtomic -Path (Join-Path $rState 'dep-done.json') -Object @{
+      schema = 1; name = 'dep-done'; state = 'merged'; tier = 'zen'; since = $now.AddMinutes(-5).ToString('o')
+    }
+    Write-JsonAtomic -Path (Join-Path $rState 't-blocked.json') -Object @{
+      schema = 1; name = 't-blocked'; state = 'todo'; tier = 'agy'; since = $now.AddMinutes(-1).ToString('o')
+      depends_on = @('dep-done', 'dep-open')
+    }
+    Write-JsonAtomic -Path (Join-Path $rState 't-quota.json') -Object @{
+      schema = 1; name = 't-quota'; state = 'waiting'; tier = 'agy'; since = $now.AddMinutes(-1).ToString('o')
+      waiting = @{ on = 'quota'; until = $qUntil.ToString('o') }
+    }
+    Write-JsonAtomic -Path (Join-Path $rState 't-gate.json') -Object @{
+      schema = 1; name = 't-gate'; state = 'rework'; tier = 'zen'; since = $now.AddMinutes(-1).ToString('o')
+      attempts = @(@{ tier = 'zen'; result = 'fail'; class = 'check_failed' })
+    }
+    Write-JsonAtomic -Path (Join-Path $rState 't-gate/check.json') -Object @{
+      exit = 1; gate = @('secret: a.txt:3 (sk-o***)', 'suppression: b.ts:1')
+    }
+    $rLines = @(Get-StatusOutput -StateDir $rState)
+    $blockedLine = @($rLines | Where-Object { $_ -match '^t-blocked ' })[0]
+    $quotaLine = @($rLines | Where-Object { $_ -match '^t-quota ' })[0]
+    $gateLine = @($rLines | Where-Object { $_ -match '^t-gate ' })[0]
+    Assert-True ($blockedLine -match 'blocked:dep-open$') "expected blocked:dep-open, got: $blockedLine"
+    Assert-True ($quotaLine -match ([regex]::Escape($qExpected) + '$')) "expected $qExpected, got: $quotaLine"
+    Assert-True ($gateLine -match 'gate:secret$') "expected gate:secret, got: $gateLine"
+    foreach ($l in $rLines[1..($rLines.Count - 1)]) { Assert-True ($l.Length -le 60) "reason line over 60 chars: $l" }
+
+    # 6. Answered question is skipped by Read-InboxItems (byte offset stays unchanged).
+    $qState = Join-Path $tmp 'q-state'
+    New-Item -ItemType Directory -Force -Path $qState | Out-Null
+    $qi1 = @{ at = $now.AddMinutes(-2).ToString('o'); task = 't-q'; kind = 'question'; text = 'old q'; sent = $false } | ConvertTo-Json -Compress
+    $qi2 = @{ at = $now.AddMinutes(-1).ToString('o'); task = 't-f'; kind = 'failed'; text = 'err'; sent = $false } | ConvertTo-Json -Compress
+    [IO.File]::WriteAllText((Join-Path $qState 'inbox.jsonl'), "$qi1`n$qi2`n", (New-Object Text.UTF8Encoding $false))
+    Assert-True (@((Read-InboxItems $qState).Items).Count -eq 2) 'unanswered question should appear in inbox'
+    Write-JsonAtomic -Path (Join-Path $qState 't-q/answer.json') -Object @{ text = 'yes'; at = $now.AddSeconds(-30).ToString('o') }
+    $afterAns = Read-InboxItems $qState
+    Assert-True (@($afterAns.Items).Count -eq 1 -and $afterAns.Items[0].kind -eq 'failed') 'answered question should be skipped'
+    Assert-True ($afterAns.Length -eq (Get-Item -LiteralPath (Join-Path $qState 'inbox.jsonl')).Length) 'inbox Length should stay full file length'
+
+    # 7. Collapse done: N when > 3 merged/closed tasks (3 -> 3 lines, 4 -> 1 line).
+    $dState = Join-Path $tmp 'done-state'
+    New-Item -ItemType Directory -Force -Path $dState | Out-Null
+    foreach ($n in 1..3) {
+      Write-JsonAtomic -Path (Join-Path $dState "m$n.json") -Object @{
+        schema = 1; name = "m$n"; state = 'merged'; tier = 'zen'; since = $now.AddMinutes(-$n).ToString('o')
+      }
+    }
+    $d3 = @(Get-StatusOutput -StateDir $dState)
+    Assert-True ($d3.Count -eq 4 -and -not ($d3 -match '^done: ')) "3 merged tasks should show 3 lines, got: $($d3 -join ' / ')"
+    Write-JsonAtomic -Path (Join-Path $dState 'm4.json') -Object @{
+      schema = 1; name = 'm4'; state = 'closed'; tier = 'zen'; since = $now.AddMinutes(-4).ToString('o')
+    }
+    $d4 = @(Get-StatusOutput -StateDir $dState)
+    Assert-True ($d4.Count -eq 2 -and $d4[1] -eq 'done: 4') "4 merged/closed tasks should collapse to done: 4, got: $($d4 -join ' / ')"
 
     'selftest ok'
   } catch {
