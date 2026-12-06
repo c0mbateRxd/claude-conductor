@@ -92,9 +92,9 @@ Then `setup.ps1` configures the environment:
 
 ## How it works
 
-![How conductor v2 works](assets/workflow-v2.svg)
+![How conductor works: plan, build, verify, land](assets/how-it-works.svg)
 
-See [docs/designs/conductor-v2.md](docs/designs/conductor-v2.md) for the full design.
+See [the design doc](docs/designs/conductor-v2.md) for the full design.
 
 - **Clock pane (`sh-pipeline`):** `advance.ps1 -Plan` writes per-task state under `.conductor/state/` and starts `sh-pipeline`, which runs `advance.ps1 -All` every 20 seconds. Sleep gaps over 2 minutes shift all deadlines forward automatically.
 - **Automatic check, review, and merge:** Each coder edits an isolated git worktree in `.conductor/wt/<task>` (sharing `node_modules`, `.venv`, and `venv`). When a worker writes `STATUS: done` and closes with `hc kill`, the clock commits the task branch and runs `check.ps1` in `sh-chk-<task>`. Standard, large, and `security=yes` tasks then run an independent reviewer (`rev-<task>`). Passing tasks merge via `merge.ps1` (`sh-mrg-<task>`) in an `_integration` worktree that runs `.conductor/project.md`'s whole-project check before fast-forwarding your branch. Uncommitted local edits pause the merge (`queued{user-edits}`) and retry on each tick.
@@ -234,7 +234,7 @@ claude-conductor/
 |   +-- worker.md              rules every worker reads first
 |-- herdr/conductor-status/    the Herdr status bar mod
 |-- assets/                    README images
-|-- docs/designs/              design documents (including conductor-v2.md)
+|-- docs/designs/              design documents
 |-- .github/                   contributing, security, code of conduct, issue and PR templates
 |-- CHANGELOG.md
 +-- LICENSE
