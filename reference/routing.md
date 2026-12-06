@@ -1,66 +1,40 @@
 # Routing (read once per session, at first spawn)
 
-## Tiers (spawn.ps1 `-Tier`; all $0)
+`reference/roster.json` is the machine-read source of truth (`scripts/roster.ps1` reads it via `Select-Tier`). Do not hardcode models or edit the roster without updating `roster.json`.
 
-| tier | runs | paid by | limits |
+## Routes (role x size x attempt -> tiers)
+
+| role | size | attempt 1 | attempt 2 |
 |---|---|---|---|
-| `agy-low` / `agy-medium` / `agy-high` / `agy-xhigh` | agy, Gemini 4 Hydrogen at that effort | Google Pro trial | 5-hour + weekly quota shared by all agy workers (`agy usage`) |
-| `oc-ultra` | OpenCode, nvidia nemotron-3-ultra 550B (free) | free | OpenRouter free: per-model rate limit plus a daily account cap |
-| `oc-fast` | OpenCode, nvidia nemotron-3.5-lightning (free) | free | same |
-| `oc-light` | OpenCode, baidu ernie-5.5-flash (free) | free | same |
-| `oc-vision` | OpenCode, nvidia nemotron-3.5-super-vl (free; images) | free | same |
-| `zen-deepseek` | OpenCode built-in (Zen), DeepSeek V4.1 Flash (free); good coder | free, no key needed | OpenCode Zen free: its own limits, separate from OpenRouter |
-| `zen-mimo` | OpenCode built-in, MiMo v2.6 Flash (free) | free | same |
-| `zen-hy` | OpenCode built-in, HY4 Flash (free) | free | same |
-| `oc -Model openrouter/<id>:free` | any other free model (`opencode models` piped to `grep ':free$'`) | free | same; many free models can't use tools (gemma-4 and flint time out), so test first |
-| `oc -Model opencode/<id>-free` | any other OpenCode built-in free model (`opencode models opencode`) | free | Zen limits; ids without `-free` (like big-pickle) are refused, as they may be paid |
-| `claude-haiku` / `claude-sonnet` | Claude Code | user's Claude plan, shared with you | see the Claude rule in SKILL.md |
+| `coder` | `small` | `zen-deepseek`, `agy-medium` | `agy-high`, `zen-deepseek` |
+| `coder` | `standard` | `agy-high`, `zen-deepseek` | `agy-xhigh`, `zen-deepseek` |
+| `coder` | `large` | `agy-xhigh`, `zen-hy` | `agy-xhigh`, `zen-hy` |
+| `coder` (`security=yes`) | any | `agy-xhigh`, `zen-hy` | `claude-sonnet`, `agy-xhigh`, `zen-hy` |
+| `chore` | any | `zen-mimo`, `oc-light`, `oc-fast` | `oc-ultra`, `zen-mimo` |
+| `researcher` | `small`, `standard` | `zen-hy`, `agy-medium` | `agy-high`, `zen-hy` |
+| `researcher` | `large` | `agy-medium`, `zen-hy` | `agy-xhigh`, `zen-hy` |
+| `vision` | `small`, `standard` | `agy-high` | `agy-xhigh` |
+| `vision` | `large` | `agy-xhigh` | `agy-xhigh` |
 
-Higher tier = more intensity. Rate limit or 429 = re-route, don't retry the same model.
+`oc-*` tiers are chore-only (`code_ok: false`).
 
-**OpenRouter's free limit depends on the account.** `openrouter-check.ps1` (SKILL step 3) prints it:
-- **50 a day** (no credits ever bought): one small task takes several requests, so `oc-*` is spare capacity only. The real pair is **agy** and **`zen-*`** (OpenCode's built-in free models, a separate allowance).
-- **1000 a day** (10+ credits bought once; `:free` models still cost nothing): OpenRouter becomes a **third full engine**. Use the "3rd" column below. OpenRouter still allows only 20 requests a minute per account, so run at most 3 `oc-*` workers at once.
+## Privacy levels
 
-## Task to tier: share the load
+- `paid` (`agy-*`, `claude-*`): user's paid plan; allowed everywhere, including `.conductor/private`.
+- `no-train` (`zen-deepseek`, `zen-hy`): OpenCode Zen free; allowed for code/researcher only with consent (`~/.config/conductor/consent.json` `opencode-zen.allowed`), never in `.conductor/private`.
+- `unknown` (`zen-mimo`) and `trains` (`oc-*`): chores only (empty folder, no repo code). `Test-CodeAllowed` refuses them for non-chore spawns.
 
-Each task type has a **pair** of free engines, plus a 3rd when OpenRouter allows 1000 a day. Pick the one with fewer live workers right now (`hc ls`), so every engine stays busy. Pin to the first engine only where marked.
+## Selection, quota, and circuit breakers
 
-| task | pair (A / B) | 3rd (OpenRouter 1000/day) | pin |
-|---|---|---|---|
-| very complex: architecture, multi-file feature, concurrency, security, perf | `agy-xhigh` | – | always A |
-| normal feature / module | `agy-high` / `zen-deepseek` | `oc-ultra` | A for the critical path |
-| easy code: small edit, boilerplate, write tests | `zen-deepseek` / `agy-medium` | `oc-fast` | no |
-| mechanical: rename, format, config, docs | `zen-mimo` / `oc-light` | `oc-fast` | no (spare agy) |
-| debugging: run tests, read errors, fix | `zen-deepseek` / `agy-high` | `oc-ultra` | hard or flaky bug: `agy-xhigh` |
-| web research, crawling, doc lookup | `zen-hy` / `agy-medium` | `oc-ultra` | no |
-| image, screenshot, mockup to UI | `agy-high` / `oc-vision` | – | no |
-| UI polish (add "use the unslop skill" to the task) | `agy-high` / `zen-deepseek` | `oc-ultra` | no |
-| second opinion on a risky diff (optional) | `claude-haiku` | – | – |
+`Select-Tier -Role -Size [-Security] [-Attempt] [-Repo]` filters candidates in order: role -> `code_ok` & `.conductor/private` -> Zen consent -> circuit breakers -> `agy usage` quota (5-min cache in `.conductor/state/quota.json`), then picks the first remaining tier.
 
-**Browser tasks** (UI checks, click-through tests, JS-heavy pages): route to an `agy-*` tier only (if setup added Playwright) and add "use the playwright browser tools" to the task. OpenCode and Claude workers have no browser tools: OpenCode's background service never closes a Playwright browser, so setup leaves it out there.
+- **Agy quota:** 5-hour remaining < 20% sends non-security work to Zen first. At 0% (or if `agy` is unavailable) with no fallback, tasks wait in `waiting{quota}` until `five_reset` (or 30 min if `agy usage` fails to parse).
+- **Breakers:** `~/.config/conductor/circuit-breakers.json` maps `<tier>: <until>`. Zen and OpenRouter daily caps trip until 00:00 UTC; other rate/limit errors trip for 1 hour.
+- **No eligible tier:** returns `$null` with reason `quota`, `privacy`, or `consent`. `privacy`/`consent` fails the task (`no_tier`) instead of waiting.
 
-At 50 a day, `oc-fast` / `oc-ultra` are only spare capacity for non-pinned rows while the cap lasts.
+## The ladder
 
-## When it keeps failing: the ladder
-
-A failure is a `failed` report or a `done` that fails your review (wrong code, Check fails). Each rework is a new `-r2`, `-r3` worker with the exact failure written into its task.
-
-1. **Attempt 1:** the tier from the table.
-2. **Attempt 2:** the *other* engine of the pair, one level up (for example `zen-deepseek` -> `agy-high`, `agy-high` -> `agy-xhigh`). A fresh model often fixes what the first one kept getting wrong.
-3. **Before attempt 3,** ask whether the task is too big or unclear. If yes, split or rewrite it and restart at attempt 1.
-4. **Attempt 3 (last resort):** `claude-sonnet` (`claude-haiku` for trivial tasks).
-5. **Sonnet fails too:** stop. Re-plan with the user. Don't loop.
-
-Limit or rate errors aren't failures: re-route to the other engine of the pair without climbing the ladder.
-If one tier fails 2 different tasks in a session, stop picking it for that task type, and note it in `observed.md`.
-
-## Quotas
-
-- agy 5-hour quota under 25% (`agy usage`): take B for every non-pinned row. Under 5%: agy only for pinned rows.
-- OpenRouter says `free-models-per-day`, or the check shows under 20 left today: drop `oc-*` for the day (it resets at 00:00 UTC). A `zen-*` usage limit: drop `zen-*` for the day. Use the other family instead.
-- Free preview models can disappear: "model not found" = drop that tier and tell the user.
-
-## Observed results
-
-Kept in `observed.md` next to this file. It's git-ignored, so updates never overwrite it. Read it with this file, prefer tiers that pass, and add a row after each review (create the file if missing).
+1. **Attempt 1:** first eligible tier from the route.
+2. **Attempt 2:** fresh `-r2` worker with the exact failure; route picks the other engine one level up. `claude-sonnet` is used only on `security=yes` attempt 2, never as a silent fallback.
+3. **Still failing:** split/rewrite the task (restart at attempt 1) or stop and re-plan with the user.
+4. **Rate/limit errors:** trip the tier's breaker and re-route immediately without climbing the ladder.
