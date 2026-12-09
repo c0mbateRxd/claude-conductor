@@ -10,7 +10,7 @@
 | `coder` | `standard` | `agy-medium`, `zen-deepseek` | `agy-high`, `zen-deepseek` |
 | `coder` | `large` | `agy-xhigh`, `zen-hy` | `agy-xhigh`, `zen-hy` |
 | `coder` (`security=yes`) | any | `agy-xhigh`, `zen-hy` | `claude-sonnet`, `agy-xhigh`, `zen-hy` |
-| `chore` | any | `zen-mimo`, `oc-light`, `oc-fast` | `oc-ultra`, `zen-mimo` |
+| `chore` | any | `zen-mimo`, `oc-fast` | `oc-ultra`, `zen-mimo` |
 | `researcher` | `small`, `standard` | `zen-hy`, `agy-medium`, `zen-mimo`, `oc-ultra` | `agy-high`, `zen-hy` |
 | `researcher` | `large` | `agy-medium`, `zen-hy` | `agy-xhigh`, `zen-hy` |
 | `vision` | `small`, `standard` | `agy-high` | `agy-xhigh` |

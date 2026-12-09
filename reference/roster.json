@@ -136,19 +136,6 @@
       "checked": "2026-12-06"
     },
     {
-      "tier": "oc-light",
-      "engine": "opencode",
-      "model": "openrouter/baidu/ernie-5.5-flash-preview:free",
-      "roles": [
-        "chore"
-      ],
-      "index": null,
-      "privacy": "trains",
-      "code_ok": false,
-      "source": "https://openrouter.ai",
-      "checked": "2026-12-06"
-    },
-    {
       "tier": "oc-vision",
       "engine": "opencode",
       "model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
@@ -313,7 +300,6 @@
       "attempt": 1,
       "tiers": [
         "zen-mimo",
-        "oc-light",
         "oc-fast"
       ]
     },
@@ -332,7 +318,6 @@
       "attempt": 1,
       "tiers": [
         "zen-mimo",
-        "oc-light",
         "oc-fast"
       ]
     },
@@ -351,7 +336,6 @@
       "attempt": 1,
       "tiers": [
         "zen-mimo",
-        "oc-light",
         "oc-fast"
       ]
     },

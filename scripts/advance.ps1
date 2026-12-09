@@ -651,7 +651,12 @@ function Get-WorkerResultsPath {
     if (Test-Path -LiteralPath $p2 -PathType Leaf) { return $p2 }
     return $p1
   }
-  Join-Path (Join-Path (Join-Path $condDir 'wt') $State.name) ".conductor/results/$PaneName.md"
+  $p1 = Join-Path (Join-Path (Join-Path $condDir 'wt') $State.name) ".conductor/results/$PaneName.md"
+  if (Test-Path -LiteralPath $p1 -PathType Leaf) { return $p1 }
+  # Weaker models sometimes drop the "wt/<task>/.conductor" part of the path and write to the main results folder.
+  $p2 = Join-Path (Join-Path $condDir 'results') "$PaneName.md"
+  if (Test-Path -LiteralPath $p2 -PathType Leaf) { return $p2 }
+  $p1
 }
 
 function Clear-PaneOutputs {
@@ -666,6 +671,7 @@ function Clear-PaneOutputs {
     } else {
       $wtRes = Join-Path (Join-Path (Join-Path $condDir 'wt') $State.name) '.conductor/results'
       $paths.Add((Join-Path $wtRes "$TargetPane.md"))
+      $paths.Add((Join-Path (Join-Path $condDir 'results') "$TargetPane.md"))
       $paths.Add((Join-Path $wtRes "rev-$($State.name).md"))
       $paths.Add((Join-Path $taskStateDir 'check.json'))
       $paths.Add((Join-Path $taskStateDir 'check.log'))
@@ -676,6 +682,7 @@ function Clear-PaneOutputs {
     $paths.Add((Join-Path $taskStateDir 'check.log'))
   } elseif ($Kind -eq 'review') {
     $paths.Add((Join-Path (Join-Path (Join-Path $condDir 'wt') $State.name) ".conductor/results/rev-$($State.name).md"))
+    $paths.Add((Join-Path (Join-Path $condDir 'results') "rev-$($State.name).md"))
   } elseif ($Kind -eq 'merge') {
     $paths.Add((Join-Path $taskStateDir 'merge.json'))
   }
@@ -1605,6 +1612,8 @@ function Step-ReviewingState {
   $revTries = if ($revObj) { [int](Get-Prop $revObj 'tries' 0) } else { 0 }
   $wt = Join-Path (Join-Path $condDir 'wt') $State.name
   $verdictPath = Join-Path $wt ".conductor/results/$revName.md"
+  $verdictMain = Join-Path (Join-Path $condDir 'results') "$revName.md"  # same shortened-path slip as worker results
+  if (-not (Test-Path -LiteralPath $verdictPath -PathType Leaf) -and (Test-Path -LiteralPath $verdictMain -PathType Leaf)) { $verdictPath = $verdictMain }
   $live = Find-LivePane $Terminals $revName
 
   $dl = ConvertTo-UtcDateTime (Get-Prop $State 'deadline')
@@ -3170,6 +3179,19 @@ function Invoke-AdvanceSelfTest {
     $rcCap = Invoke-AdvanceAll -RepoPath $pipeRepo
     $sumFail = @($mock.sends | Where-Object { $_.target -eq 't1' -and $_.text -match '; failed: code-cap(;|$)' })
     Assert-True ($rcCap -eq 3 -and $sumFail.Count -eq 1) "idle summary must name failed task, got: $($mock.sends | ConvertTo-Json -Compress)"
+
+    # 12o. A results file written to the main .conductor/results (path shortened by the model) is still found.
+    $rfRoot = Join-Path $tmp 'results-fallback'
+    $rfState = New-TaskState -Name 'code-rf' -Role 'coder' -Size 'small' -State 'spawned' -Files @('x.txt')
+    $rfWt = Join-Path $rfRoot '.conductor/wt/code-rf/.conductor/results/code-rf.md'
+    $rfMain = Join-Path $rfRoot '.conductor/results/code-rf.md'
+    Assert-True ((Get-WorkerResultsPath -Root $rfRoot -State $rfState -PaneName 'code-rf') -eq $rfWt) 'missing results should point at the worktree path'
+    New-Item -ItemType Directory -Force -Path (Split-Path $rfMain) | Out-Null
+    [IO.File]::WriteAllText($rfMain, "STATUS: done`n")
+    Assert-True ((Get-WorkerResultsPath -Root $rfRoot -State $rfState -PaneName 'code-rf') -eq $rfMain) 'results in the main folder should be found'
+    New-Item -ItemType Directory -Force -Path (Split-Path $rfWt) | Out-Null
+    [IO.File]::WriteAllText($rfWt, "STATUS: done`n")
+    Assert-True ((Get-WorkerResultsPath -Root $rfRoot -State $rfState -PaneName 'code-rf') -eq $rfWt) 'the worktree results file should win'
 
     # 12n. Get-UnreadInboxCount skips answered questions; Add-TaskAttempt caps outcomes.jsonl at 1,000 lines.
     $inqState = Join-Path $tmp 'inbox-q-state'

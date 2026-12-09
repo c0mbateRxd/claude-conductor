@@ -545,7 +545,7 @@ if ($isChore) {
   }
 }
 $workerMd = Join-Path (Join-Path (Split-Path $PSScriptRoot) 'reference') 'worker.md'
-$msg = "You are worker '$Name'; the orchestrator's hc address is $replyTo. Your working folder is ${workDir}: create and edit files only inside it. Read the rules in $workerMd, then do the task in $task. Write any results file to $results."
+$msg = "You are worker '$Name'; the orchestrator's hc address is $replyTo. Your working folder is ${workDir}: create and edit files only inside it. Read the rules in $workerMd, then do the task in $task. Write any results file to $results (inside your working folder; use this exact path)."
 $argv = Get-WorkerArgv -Entry $entry -Msg $msg -Command $Command
 
 # Pick the tab before starting anything, so a full tab refuses cleanly.

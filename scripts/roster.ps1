@@ -305,7 +305,7 @@ if ($SelfTest) {
     # Case 1: No consent -> no Zen for code (falls back to agy)
     Assert-True (-not (Test-CodeAllowed -Tier 'zen-deepseek' -Repo $repoDir)) 'zen-deepseek must require consent'
     Assert-True (-not (Test-CodeAllowed -Tier 'zen-mimo' -Repo $repoDir)) 'zen-mimo must not be code_ok'
-    Assert-True (-not (Test-CodeAllowed -Tier 'oc-light' -Repo $repoDir)) 'oc-light must not be code_ok'
+    Assert-True (-not (Test-CodeAllowed -Tier 'oc-fast' -Repo $repoDir)) 'oc-fast must not be code_ok'
     Assert-True (Test-CodeAllowed -Tier 'agy-high' -Repo $repoDir) 'agy-high should be code_ok'
     $r = Select-Tier -Role 'coder' -Size 'small' -Repo $repoDir -UsageText $goodUsage
     Assert-True ($r.tier -eq 'agy-medium') "no consent should skip zen-deepseek and pick agy-medium, got $($r.tier)"
